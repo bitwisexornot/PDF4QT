@@ -129,6 +129,7 @@ private:
     void updateClipping(std::optional<QRegion> clipRegion,
                         std::optional<QPainterPath> clipPath,
                         Qt::ClipOperation clipOperation);
+    void applyNativeClip();
 
     bool isStrokeActive() const { return m_currentPen.style() != Qt::NoPen; }
     bool isFillActive() const { return m_currentBrush.style() != Qt::NoBrush; }
@@ -359,6 +360,11 @@ void PDFBLPaintEngine::updateState(const QPaintEngineState& updatedState)
         }
 
         updateClipping(std::move(clipRegion), std::move(clipPath), updatedState.clipOperation());
+    }
+
+    if (updatedState.state().testAnyFlags(QPaintEngine::DirtyClipEnabled | QPaintEngine::DirtyClipPath | QPaintEngine::DirtyClipRegion))
+    {
+        applyNativeClip();
     }
 }
 
@@ -1267,7 +1273,6 @@ void PDFBLPaintEngine::updateClipping(std::optional<QRegion> clipRegion,
             m_finalClipPath.reset();
             m_finalClipPathBoundingBox = QRectF();
             m_clipSingleRect = false;
-            m_blContext->restore_clipping();
             return;
 
         case Qt::ReplaceClip:
@@ -1298,17 +1303,19 @@ void PDFBLPaintEngine::updateClipping(std::optional<QRegion> clipRegion,
         QRectF testRect = m_finalClipPathBoundingBox.adjusted(1.0, 1.0, -2.0, -2.0);
         m_clipSingleRect = m_finalClipPath->contains(testRect);
     }
+}
 
-    if (m_clipSingleRect)
+void PDFBLPaintEngine::applyNativeClip()
+{
+    // Blend2D intersects successive native clips. Qt can replace or temporarily
+    // disable a clip, and updateClipping already computed the final intersection.
+    m_blContext->restore_clipping();
+    if (m_currentIsClipEnabled && m_clipSingleRect)
     {
-        BLMatrix2D matrix = m_blContext->user_transform();
+        const BLMatrix2D matrix = m_blContext->user_transform();
         m_blContext->reset_transform();
-        m_blContext->clip_to_rect(getBLRect(m_finalClipPath->boundingRect()));
+        m_blContext->clip_to_rect(getBLRect(m_finalClipPathBoundingBox));
         m_blContext->set_transform(matrix);
-    }
-    else
-    {
-        m_blContext->restore_clipping();
     }
 }
 

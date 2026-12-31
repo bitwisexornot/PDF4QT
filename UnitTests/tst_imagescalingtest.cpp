@@ -203,6 +203,7 @@ private slots:
     void testPrecompiledPageTargets();
     void testHighDpiGeometry();
     void testHighDpiImageResolution();
+    void testBlend2DClipChanges();
     void testBlend2DImageClipping();
     void testBlend2DDashedPen();
     void testBlend2DDashedPenLimit();
@@ -1484,6 +1485,39 @@ void ImageScalingTest::testHighDpiImageResolution()
 
         QCOMPARE(target.size(), logicalSize);
         QCOMPARE(logicalCache.getMemoryConsumptionEstimate(), qint64(200) * qint64(20));
+    }
+}
+
+void ImageScalingTest::testBlend2DClipChanges()
+{
+    // Moving to the second page replaces the first page's clip. Overlays
+    // temporarily disable clipping, then restore the second page's clip.
+    const QRect area(0, 0, 80, 40);
+    const auto draw = [area](QPainter& painter)
+    {
+        painter.fillRect(area, Qt::white);
+        painter.setClipRect(0, 0, 20, 40);
+        painter.fillRect(area, Qt::red);
+        painter.setClipRect(20, 0, 20, 40, Qt::ReplaceClip);
+        painter.fillRect(area, Qt::green);
+        painter.setClipping(false);
+        painter.fillRect(40, 0, 20, 40, Qt::blue);
+        painter.setClipping(true);
+        painter.fillRect(0, 0, 80, 20, Qt::yellow);
+    };
+
+    QImage reference(area.size(), QImage::Format_ARGB32_Premultiplied);
+    QPainter raster(&reference);
+    draw(raster);
+    QVERIFY(raster.end());
+    for (bool multithreaded : { false, true })
+    {
+        QImage result(area.size(), reference.format());
+        pdf::PDFBLPaintDevice device(result, multithreaded);
+        QPainter painter(&device);
+        draw(painter);
+        QVERIFY(painter.end());
+        QCOMPARE(result, reference);
     }
 }
 
