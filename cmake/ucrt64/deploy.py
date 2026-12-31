@@ -1,3 +1,4 @@
+# deploy.py | cmake/ucrt64/deploy.py | rev 1.10.0
 """Collect and validate a portable Qt6/UCRT64 runtime using only the stdlib."""
 from __future__ import annotations
 
@@ -18,6 +19,8 @@ from pe_imports import imports
 
 MANIFEST = "deployment-manifest.json"
 MARKER = ".pdf4qt-deployment"
+SETTINGS = "settings.toml"
+READER_TEMPLATE = Path(__file__).resolve().parents[2] / "Pdf4QtApp" / SETTINGS
 WINDOWS = os.name == "nt" or sys.platform.startswith(("msys", "cygwin"))
 MSYS = sys.platform.startswith(("msys", "cygwin"))
 # OS components are resolved by Windows, never copied from System32 or PATH.
@@ -199,12 +202,18 @@ def deployment_lock(output: Path):
         lock.rmdir()
 
 
+def runtime_hashes(directory: Path, reader_only: bool) -> dict[str, str]:
+    # Only the standalone reader writes settings next to the executable.
+    excluded = {directory / MANIFEST}
+    if reader_only:
+        excluded.add(directory / SETTINGS)
+    return {p.relative_to(directory).as_posix(): digest(p)
+            for p in sorted(directory.rglob("*")) if p not in excluded and p.is_file()}
+
+
 def verify(output: Path) -> dict:
     manifest = json.loads((output / MANIFEST).read_text(encoding="utf-8"))
-    expected = manifest["files"]
-    actual = {p.relative_to(output).as_posix(): digest(p) for p in output.rglob("*")
-              if p.is_file() and p.relative_to(output).as_posix() != MANIFEST}
-    if actual != expected:
+    if runtime_hashes(output, manifest.get("reader_only", False)) != manifest["files"]:
         raise DeployError("Deployment files changed after validation; rebuild the deploy target")
     if collect_dependencies(output, None) != manifest["dependencies"]:
         raise DeployError("Deployment import graph changed")
@@ -216,15 +225,17 @@ def archive(output: Path, destination: Path) -> None:
         raise DeployError("Release ZIP must be outside the deployment directory and end in .zip")
     destination.parent.mkdir(parents=True, exist_ok=True)
     with deployment_lock(output):
-        verify(output)
+        manifest = verify(output)
         fd, name = tempfile.mkstemp(prefix=".release-", suffix=".zip", dir=destination.parent)
         os.close(fd)
         temporary = Path(name)
         try:
             with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED, compresslevel=6, strict_timestamps=False) as bundle:
-                for path in sorted(output.rglob("*")):
-                    if path.is_file():
-                        bundle.write(path, path.relative_to(output))
+                # Package only verified files. Never redistribute a reader's preferences.
+                for entry in sorted([MANIFEST, *manifest["files"]]):
+                    bundle.write(output / entry, entry)
+                if manifest.get("reader_only", False):
+                    bundle.write(READER_TEMPLATE, SETTINGS)
             with zipfile.ZipFile(temporary) as bundle:
                 if bundle.testzip() is not None:
                     raise DeployError("Release ZIP integrity check failed")
@@ -427,15 +438,19 @@ def deploy(prefix: Path, qt_core: Path, qt_version: str, binaries_to_copy: list[
         result = runtime_check(stage, probe, qt_version)
         manifest = {"qt_version": qt_version, "architecture": "x86_64", "dependency_check": "PASS",
                     "runtime_check": result, "dependencies": graph,
-                    "files": {p.relative_to(stage).as_posix(): digest(p)
-                              for p in sorted(stage.rglob("*")) if p.is_file()}}
+                    "reader_only": reader_only, "files": runtime_hashes(stage, reader_only)}
         (stage / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         backup = Path(temp) / "previous"
         if output.exists():
             output.rename(backup)
         try:
+            if reader_only:
+                previous = backup / SETTINGS
+                if previous.is_symlink() or (previous.exists() and not previous.is_file()):
+                    raise DeployError(f"Expected a regular settings file: {output / SETTINGS}")
+                shutil.copyfile(previous if previous.is_file() else READER_TEMPLATE, stage / SETTINGS)
             stage.rename(output)
-        except OSError:
+        except (OSError, DeployError):
             if backup.exists():
                 backup.rename(output)
             raise
