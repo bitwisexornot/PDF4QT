@@ -168,6 +168,7 @@ public:
     /// Filter the original before resizing. While a job is pending, display
     /// the unchanged image. The callback requests a new pass when ready.
     /// If the source cannot fit the cache, retain its rasterSize variant instead.
+    /// A view displays the original when neither fits or no drawing pass is active.
     QImage getFilteredImage(const QImage& image, PDFImageFilter filter, QSize rasterSize = {});
 
 

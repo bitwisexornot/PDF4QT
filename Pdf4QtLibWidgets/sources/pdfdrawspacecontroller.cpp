@@ -922,8 +922,8 @@ QTransform PDFDrawWidgetProxy::pageViewMatrix(const PDFPage* page, PDFInteger in
 void PDFDrawWidgetProxy::draw(QPainter* painter, QRect rect)
 {
     // Jakub Melka: the whole repaint is a single drawing pass of the cache of the
-    // downscaled images. The pass must wrap this function and not drawPages - the
-    // magnifier tool draws the pages a second time, at a different zoom, from
+    // downscaled images. Keep this outer pass across both calls to drawPages.
+    // The magnifier tool draws the pages a second time, at a different zoom, from
     // drawPostRendering below, and the images downscaled for both of the zooms
     // must survive the same frame.
     PDFScaledImageCache::DrawingPassGuard scaledImageCacheGuard(&m_scaledImageCache);
@@ -1192,6 +1192,10 @@ void PDFDrawWidgetProxy::drawShadowTile(QPainter* painter, const QImage& tile, c
 
 void PDFDrawWidgetProxy::drawPages(QPainter* painter, QRect rect, PDFRenderer::Features features)
 {
+    // A screenshot can call drawPages directly. During a regular repaint
+    // this guard nests in draw() without advancing the cache pass.
+    PDFScaledImageCache::DrawingPassGuard scaledImageCacheGuard(&m_scaledImageCache);
+
     // The canvas of the application (setViewColors), or the gray of a view without it
     QColor backgroundColor = m_viewColors.has_value() ? m_viewColors->canvas : PDFViewColors::getDefaultColors().canvas;
 

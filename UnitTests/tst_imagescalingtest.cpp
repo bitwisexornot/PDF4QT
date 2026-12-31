@@ -194,6 +194,7 @@ private slots:
     void testReaderFilters();
     void testFilterBeforeResize();
     void testFilterCompletion();
+    void testUncacheableFilter();
     void testRejectedArguments();
     void testUnallocatableResult();
     void testDegenerate();
@@ -987,6 +988,42 @@ void ImageScalingTest::testFilterCompletion()
     QCOMPARE(cache.getImageCount(), size_t(2));
     cache.clear();
     QCOMPARE(cache.getMemoryConsumptionEstimate(), qint64(0));
+}
+
+void ImageScalingTest::testUncacheableFilter()
+{
+    using Filter = pdf::PDFImageFilter;
+    const Filter filter{ Filter::Type::Box };
+    // A compact input with the dimensions of a 600 dpi scan. The filter
+    // expands a palette to RGB32, exceeding the 128 MiB cache budget.
+    QImage scan(4960, 7016, QImage::Format_Mono);
+    QVERIFY(!scan.isNull());
+    scan.setColorTable({ WHITE, BLACK });
+    scan.fill(0u);
+    scan.setPixel(32, 32, 1u);
+
+    int repaints = 0;
+    pdf::PDFScaledImageCache cache;
+    cache.setFilterUpdateCallback(this, [&repaints]() { ++repaints; });
+    // A caller outside a drawing pass cannot retain a result either.
+    QCOMPARE(cache.getFilteredImage(scan, filter).cacheKey(), scan.cacheKey());
+    for (QSize target : { QSize(), scan.size(), QSize() })
+    {
+        pdf::PDFScaledImageCache::DrawingPassGuard pass(&cache);
+        QCOMPARE(cache.getFilteredImage(scan, filter, target).cacheKey(), scan.cacheKey());
+        QCOMPARE(cache.getImageCount(), size_t(0));
+        QCOMPARE(cache.getMemoryConsumptionEstimate(), qint64(0));
+    }
+
+    // An impossible request must not consume the view's one worker slot.
+    QImage small(128, 128, QImage::Format_RGB32);
+    small.fill(WHITE);
+    small.setPixel(32, 32, BLACK);
+    pdf::PDFScaledImageCache::DrawingPassGuard pass(&cache);
+    QCOMPARE(cache.getFilteredImage(small, filter).cacheKey(), small.cacheKey());
+    QTRY_COMPARE(repaints, 1);
+    QCOMPARE(cache.getFilteredImage(small, filter), filter.apply(small));
+    QCOMPARE(cache.getImageCount(), size_t(1));
 }
 
 void ImageScalingTest::testRejectedArguments()

@@ -214,6 +214,9 @@ QImage PDFScaledImageCache::getFilteredImage(const QImage& image, PDFImageFilter
 {
     if (filter.type == Type::None || image.isNull() || image.format() == QImage::Format_Alpha8)
         return image;
+    // Only a live view in a drawing pass can retain a background result.
+    if (m_filterState && (!m_filterState->context || m_passDepth == 0))
+        return image;
     if (m_passDepth == 0)
         return filter.apply(image);
 
@@ -262,7 +265,11 @@ QImage PDFScaledImageCache::getFilteredImage(const QImage& image, PDFImageFilter
     {
         const qint64 targetArea = qint64(rasterSize.width()) * rasterSize.height();
         if (rasterSize.isEmpty() || targetArea > MAX_CACHE_BYTES / 4 || !roomFor(targetArea * 4))
-            return filter.apply(image);
+        {
+            // Neither result can survive to the next repaint. Avoid filtering
+            // the entire scan on the GUI thread or scheduling a repaint loop.
+            return m_filterState ? image : filter.apply(image);
+        }
         bytes = targetArea * 4;
         key.width = rasterSize.width();
         key.height = rasterSize.height();
@@ -283,7 +290,7 @@ QImage PDFScaledImageCache::getFilteredImage(const QImage& image, PDFImageFilter
             result = PDFImageScaling::resize(result, QSize(key.width, key.height));
         return result;
     };
-    if (!m_filterState || !m_filterState->context)
+    if (!m_filterState)
     {
         const QImage pixels = run(nullptr);
         store(pixels);
