@@ -21,7 +21,7 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.30)
 
 set(PDF4QT_VERSION 1.9.0.0)
 message(STATUS "Build type - CMAKE_BUILD_TYPE: ${CMAKE_BUILD_TYPE}")
@@ -126,7 +126,7 @@ find_package(JPEG REQUIRED)
 if(NOT PDF4QT_READER_ONLY)
     find_package(PNG REQUIRED)
 endif()
-find_package(blend2d CONFIG REQUIRED)
+include(cmake/BundledBlend2D.cmake)
 find_package(Clipper2 CONFIG REQUIRED)
 
 if(PDF4QT_ENABLE_OCR)
