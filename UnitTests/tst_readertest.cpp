@@ -273,7 +273,9 @@ void ReaderTest::filtersAndPreferences()
     auto* filters = window.findChild<QMenu*>(QStringLiteral("imageFilters"));
     auto* crop = window.findChild<QAction*>(QStringLiteral("autoCropPages"));
     auto* maximize = window.findChild<QAction*>(QStringLiteral("maximizeWindow"));
-    QVERIFY(filters && crop && maximize && maximize->isCheckable());
+    if (!filters || !crop || !maximize)
+        QFAIL("The View menu is missing filter, crop or maximize actions.");
+    QVERIFY(maximize->isCheckable());
     QVERIFY(!filters->menuAction()->isEnabled());
     auto* menu = qobject_cast<QMenu*>(crop->parent());
     QVERIFY(menu);
@@ -291,8 +293,12 @@ void ReaderTest::filtersAndPreferences()
     QCOMPARE(proxy->getPageLayout(), pdf::PageLayout::SinglePage);
     QCOMPARE(proxy->getImageFilter().type, Type::None);
     const auto items = filters->actions();
+    if (items.isEmpty())
+        QFAIL("Expected a Strength submenu below the image filters.");
     auto* strengthMenu = items.last()->menu();
-    QVERIFY(strengthMenu && !strengthMenu->isEnabled());
+    if (!strengthMenu)
+        QFAIL("The Strength submenu is missing.");
+    QVERIFY(!strengthMenu->isEnabled());
     int count = 0;
     for (auto* item : items)
     {
@@ -314,9 +320,14 @@ void ReaderTest::filtersAndPreferences()
     }
     QCOMPARE(count, 8);
     crop->trigger();
-    window.findChild<QAction*>(QStringLiteral("facingPages"))->trigger();
-    window.findChild<QAction*>(QStringLiteral("firstPageOnRightSide"))->trigger();
-    window.findChild<QAction*>(QStringLiteral("fitHeight"))->trigger();
+    for (const auto& name : { QStringLiteral("facingPages"), QStringLiteral("firstPageOnRightSide"),
+                              QStringLiteral("fitHeight") })
+    {
+        auto* action = window.findChild<QAction*>(name);
+        if (!action)
+            QFAIL(qPrintable(name));
+        action->trigger();
+    }
     const auto saved = window.settings();
     QVERIFY(saved.right && saved.autoCrop && saved.layout == Settings::Layout::Facing);
     QCOMPARE(saved.zoom, Settings::Zoom::Height);
@@ -383,7 +394,7 @@ void ReaderTest::settingsFile()
     QVERIFY(partial.save(prefs));
     QVERIFY(read().contains("# local comment"));
     QVERIFY(File(path).settings() == prefs);
-    for (const QByteArray bad : { QByteArray("layout = ["), QByteArray("zoom_percent = 7000"),
+    for (const QByteArray& bad : { QByteArray("layout = ["), QByteArray("zoom_percent = 7000"),
                                   QByteArray("filter = 'unrecognized'"), QByteArray("other = true"),
                                   QByteArray("select_text = 123"), QByteArray(65537, '#') })
     {
