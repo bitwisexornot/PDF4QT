@@ -1,4 +1,4 @@
-// pdfappthirdparty.cpp | Pdf4QtLibApp/sources/pages/pdfappthirdparty.cpp | rev 1.8.0
+// pdfappthirdparty.cpp | Pdf4QtLibApp/sources/pages/pdfappthirdparty.cpp | rev 1.10.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -68,14 +68,10 @@
 #include <clipper2/clipper.version.h>
 #endif
 
-#if __has_include(<blend2d/blend2d.h>)
 #include <blend2d/blend2d.h>
-#elif __has_include(<blend2d.h>)
-#include <blend2d.h>
-#endif
 
-#if __has_include(<asmjit/core/api-config.h>)
-#include <asmjit/core/api-config.h>
+#if defined(PDF4QT_APP_LINKS_ASMJIT)
+#include <asmjit/core/build_defs.h>
 #endif
 
 #if defined(PDF4QT_APP_LINKS_TBB) && __has_include(<oneapi/tbb/version.h>)
