@@ -262,7 +262,7 @@ bool ReaderView::load(const QString& fileName, QString* error)
         m_features->setDocument(m_document, m_fileName);
 
         PDFDrawWidgetProxy* proxy = m_widget->getDrawWidgetProxy();
-        proxy->setPageLayout(PageLayout::OneColumn);
+        proxy->setPageLayout(PageLayout::SinglePage);
         proxy->performOperation(PDFDrawWidgetProxy::ZoomFitWidth);
         proxy->goToPage(0);
         connect(proxy, &PDFDrawWidgetProxy::drawSpaceChanged, this, &ReaderView::viewChanged);

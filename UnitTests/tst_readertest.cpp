@@ -105,7 +105,7 @@ void ReaderTest::canvasAndNavigation()
     pdf::PDFDrawWidgetProxy* proxy = widget->getDrawWidgetProxy();
     QVERIFY(widget->getAnnotationManager()->isReadOnly());
     QVERIFY(widget->getFormManager()->isReadOnlyForm());
-    QCOMPARE(proxy->getPageLayout(), pdf::PageLayout::OneColumn);
+    QCOMPARE(proxy->getPageLayout(), pdf::PageLayout::SinglePage);
     QVERIFY(proxy->getZoomFitHint() == pdf::PDFDrawWidgetProxy::ZoomHint::FitWidth);
     QCOMPARE(view.currentPage(), 0);
 
