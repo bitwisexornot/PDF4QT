@@ -137,7 +137,7 @@ def tool(prefix: Path, name: str) -> Path:
 
 
 def windeploy_command(executable: Path, qtpaths: Path, stage: Path,
-                      app_name: str, help_text: str) -> list[str]:
+                      app_name: str, help_text: str, speech: bool = False) -> list[str]:
     """Use the installed tool's advertised interface, not a Qt-version guess."""
     supported = set(re.findall(r"(?<![\w-])--[a-z][a-z0-9-]*(?![\w-])", help_text))
     missing = {"--release", "--dir"} - supported
@@ -145,9 +145,10 @@ def windeploy_command(executable: Path, qtpaths: Path, stage: Path,
         raise DeployError("windeployqt --help lacks required options: " + ", ".join(sorted(missing)))
     command = [str(executable), "--release", "--dir", native(stage)]
     # Qt's default relocation behavior is safe; no patch-suppression flag is needed.
-    for option in ("--no-compiler-runtime", "--no-system-d3d-compiler"):
-        if option in supported:
-            command.append(option)
+    exclusions = ["--no-compiler-runtime", "--no-system-d3d-compiler"]
+    if not speech:
+        exclusions.extend(("--no-texttospeech", "--no-multimedia"))
+    command.extend(option for option in exclusions if option in supported)
     for option, path in (("--qtpaths", qtpaths), ("--plugindir", stage / "plugins")):
         if option in supported:
             command.extend((option, native(path)))
@@ -235,15 +236,41 @@ def archive(output: Path, destination: Path) -> None:
 
 # These DLLs are found by Qt at runtime and need not appear in the application's PE imports.
 PLUGIN_TYPES = ("platforms", "styles", "imageformats", "iconengines", "tls", "networkinformation",
-                "generic", "texttospeech", "printsupport", "multimedia")
+                "generic", "printsupport")
+SPEECH_PLUGIN_TYPES = ("texttospeech", "multimedia")
 
 
 def plugins_in(folder: Path) -> dict[str, Path]:
     return file_index(folder) if folder.is_dir() else {}
 
 
-def copy_plugins(stage: Path, source: Path) -> None:
-    for category in PLUGIN_TYPES:
+def copy_reader_plugins(stage: Path, source: Path) -> None:
+    # Keep installed add-ons out of the reader, even on machines set up for the full editor.
+    # Qt Base provides the Windows platform, JPEG decoding and the application's ICO icon.
+    required = {"platforms": ("qwindows.dll",), "imageformats": ("qjpeg.dll", "qico.dll")}
+    optional = {"styles": ("qmodernwindowsstyle.dll", "qwindowsvistastyle.dll"),
+                "printsupport": ("windowsprintersupport.dll", "qwindowsprintersupport.dll")}
+    for category, names in (required | optional).items():
+        available = plugins_in(source / category)
+        for name in names:
+            if name not in available:
+                if category in required:
+                    raise DeployError(f"Missing required Qt plugin {category}/{name}")
+                continue
+            output = stage / "plugins" / category
+            output.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(available[name], output / available[name].name)
+
+
+def copy_plugins(stage: Path, source: Path, speech: bool = False) -> None:
+    # windeployqt can prepopulate plugins from the host Qt installation. Only
+    # remove them from the temporary staging directory, before resolving imports.
+    if not speech:
+        for category in SPEECH_PLUGIN_TYPES:
+            folder = stage / "plugins" / category
+            if folder.is_dir():
+                shutil.rmtree(folder)
+    for category in PLUGIN_TYPES + (SPEECH_PLUGIN_TYPES if speech else ()):
         folder = source / category
         if not folder.is_dir():
             continue
@@ -315,7 +342,7 @@ def dynamic_runtime(stage: Path, prefix: Path) -> None:
     shutil.copy2(provider, stage / provider.name)
 
 
-def qt_runtime(prefix: Path, stage: Path, version: str) -> Path:
+def qt_runtime(prefix: Path, stage: Path, version: str, speech: bool, reader_only: bool = False) -> Path:
     if not WINDOWS:
         # A Linux cross build cannot run Windows Qt tools. Audit the selected target files only.
         for location in ("share/qt6/plugins", "lib/qt6/plugins", "plugins"):
@@ -330,9 +357,13 @@ def qt_runtime(prefix: Path, stage: Path, version: str) -> Path:
     source = local(run([str(qtpaths), "--query", "QT_INSTALL_PLUGINS"]))
     if prefix not in source.parents:
         raise DeployError(f"Qt plugins must come from the selected prefix: {source}")
+    if reader_only:
+        # Use the same explicit plugin list and PE import closure as the cross build.
+        # windeployqt would add plugins and DLLs from unrelated installed Qt modules.
+        return source
     deployqt = tool(prefix, "windeployqt")
     options = run([str(deployqt), "--help"])
-    run(windeploy_command(deployqt, qtpaths, stage, "PDF4QT.exe", options))
+    run(windeploy_command(deployqt, qtpaths, stage, "PDF4QT.exe", options, speech))
     normalize_plugin_layout(stage, source)
     return source
 
@@ -353,7 +384,10 @@ def runtime_check(stage: Path, probe: Path, qt_version: str) -> str:
 
 
 def deploy(prefix: Path, qt_core: Path, qt_version: str, binaries_to_copy: list[Path],
-           data: Path, probe: Path, output: Path, ocr: bool) -> None:
+           data: Path, probe: Path, output: Path, ocr: bool, app_only: bool = False,
+           speech: bool = False, reader_only: bool = False) -> None:
+    if reader_only and (ocr or speech):
+        raise DeployError("The standalone reader does not support OCR or speech")
     if qt_core.parent != prefix / "bin" or not qt_core.is_file() or not qt_version.startswith("6."):
         raise DeployError(f"Qt6::Core must come from the selected UCRT64 bin directory: {qt_core}")
     for protected in (prefix, data, *(p.parent for p in binaries_to_copy)):
@@ -369,11 +403,15 @@ def deploy(prefix: Path, qt_core: Path, qt_version: str, binaries_to_copy: list[
         for binary in binaries_to_copy:
             imports(binary)
             shutil.copy2(binary, stage / binary.name)
-        for name in ("PDF4QT.exe", "PdfTool.exe"):
+        required = ("PDF4QT.exe",) if app_only or reader_only else ("PDF4QT.exe", "PdfTool.exe")
+        for name in required:
             if not (stage / name).is_file():
                 raise DeployError(f"Missing executable: {name}")
-        plugins = qt_runtime(prefix, stage, qt_version)
-        copy_plugins(stage, plugins)
+        plugins = qt_runtime(prefix, stage, qt_version, speech, reader_only)
+        if reader_only:
+            copy_reader_plugins(stage, plugins)
+        else:
+            copy_plugins(stage, plugins, speech)
         dynamic_runtime(stage, prefix)
         collect_dependencies(stage, prefix / "bin")
         for folder in ["translations", "licenses"] + (["ocr"] if ocr else []):
@@ -401,7 +439,7 @@ def deploy(prefix: Path, qt_core: Path, qt_version: str, binaries_to_copy: list[
             if backup.exists():
                 backup.rename(output)
             raise
-    print(f"Deployed {len(graph)} executable and DLL files. Windows startup and TLS check: {result}")
+    print(f"Deployed {len(graph)} executable and DLL files. Windows startup and plugin check: {result}")
 
 
 def main() -> int:
@@ -412,6 +450,9 @@ def main() -> int:
         package.add_argument("--" + key, required=True)
     package.add_argument("--binary", action="append", required=True)
     package.add_argument("--ocr", action="store_true")
+    package.add_argument("--speech", action="store_true")
+    package.add_argument("--app-only", action="store_true")
+    package.add_argument("--reader-only", action="store_true")
     release = actions.add_parser("archive")
     release.add_argument("--archive", required=True)
     for action in (package, release, actions.add_parser("verify")):
@@ -423,12 +464,12 @@ def main() -> int:
         output = local(args.output)
         if args.action == "deploy":
             deploy(local(args.prefix), local(args.qt_core), args.qt_version, [local(p) for p in args.binary],
-                   local(args.data), local(args.probe), output, args.ocr)
+                   local(args.data), local(args.probe), output, args.ocr, args.app_only, args.speech, args.reader_only)
         elif args.action == "archive":
             archive(output, local(args.archive))
         else:
             with deployment_lock(output):
-                print("Verified deployment. Windows startup and TLS check:", verify(output)["runtime_check"])
+                print("Verified deployment. Windows startup and plugin check:", verify(output)["runtime_check"])
         return 0
     except (OSError, ValueError, KeyError, DeployError, subprocess.TimeoutExpired) as error:
         print(f"Deployment failed: {error}", file=sys.stderr)
