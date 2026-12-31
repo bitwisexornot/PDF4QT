@@ -442,6 +442,9 @@ def deploy(prefix: Path, qt_core: Path, qt_version: str, binaries_to_copy: list[
         (stage / MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         backup = Path(temp) / "previous"
         if output.exists():
+            # The editor cannot carry reader preferences into its verified runtime.
+            if not reader_only and os.path.lexists(output / SETTINGS):
+                raise DeployError(f"Refusing to discard {output / SETTINGS}. Use a separate BUILD_DIR for the editor.")
             output.rename(backup)
         try:
             if reader_only:

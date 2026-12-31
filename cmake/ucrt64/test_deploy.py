@@ -366,6 +366,29 @@ class DeploymentTests(unittest.TestCase):
             self.assertTrue(settings.is_dir())
             self.assertTrue((self.output / "PDF4QT.exe").is_file())
 
+    def test_editor_deployment_preserves_existing_reader_settings(self):
+        args = self.fixture()
+        pe(args[0] / "share/qt6/plugins/imageformats/qico.dll")
+        args[3][:] = [pe(args[4] / "PDF4QT.exe", ["Qt6Gui.dll"])]
+        with patch.object(deploy, "WINDOWS", False):
+            deploy.deploy(*args, ocr=False, reader_only=True)
+            settings = self.output / "settings.toml"
+            preferences = b'layout = "facing"\r\n'
+            settings.write_bytes(preferences)
+            evidence = deploy.verify(self.output)
+
+            editor = self.fixture()
+            with self.assertRaisesRegex(deploy.DeployError, "settings.toml.*BUILD_DIR"):
+                deploy.deploy(*editor, ocr=True)
+            self.assertEqual(settings.read_bytes(), preferences)
+            self.assertEqual(deploy.verify(self.output), evidence)
+
+            # A separate editor build must not inherit the reader's preferences.
+            other = self.root / "editor" / "dist"
+            deploy.deploy(*editor[:-1], output=other, ocr=True)
+            self.assertFalse((other / "settings.toml").exists())
+            self.assertFalse(deploy.verify(other)["reader_only"])
+
     def test_editor_settings_are_not_exempt_from_verification(self):
         args = self.fixture()
         with patch.object(deploy, "WINDOWS", False):
