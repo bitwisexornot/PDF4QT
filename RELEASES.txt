@@ -1,5 +1,10 @@
 CURRENT:
 
+V: 1.9.0.0 31.12.2026
+ - Choose a right-hand cover in the reader's Facing pages layout.
+ - Hide white margins with Auto-crop Pages. This view setting preserves the source PDF and printed pages.
+ - Fit width, Fit height and Fit page use the visible page or spread, including after rotation.
+
 V: 1.8.0.0 31.12.2026
  - Build the bundled image-processing library statically with SIMD enabled by default.
  - Filter image enlargement and reduction independently for each axis. Retain ink coverage in scans and opacity in soft masks.
