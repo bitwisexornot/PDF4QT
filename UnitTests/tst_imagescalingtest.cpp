@@ -1,4 +1,4 @@
-// tst_imagescalingtest.cpp | UnitTests/tst_imagescalingtest.cpp | rev 1.8.0
+// tst_imagescalingtest.cpp | UnitTests/tst_imagescalingtest.cpp | rev 1.10.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -191,6 +191,9 @@ private slots:
     void testFilteredResize();
     void testResizeFormats();
     void testRasterZoom();
+    void testReaderFilters();
+    void testFilterBeforeResize();
+    void testFilterCompletion();
     void testRejectedArguments();
     void testUnallocatableResult();
     void testDegenerate();
@@ -849,6 +852,140 @@ void ImageScalingTest::testRasterZoom()
     QVERIFY(Scaling::getRasterSize(source.size(), QTransform::fromScale(1e100, 2), &source).isEmpty());
     QVERIFY(Scaling::getRasterSize(source.size(), QTransform::fromScale(20000, 20000), &source).isEmpty());
     QVERIFY(Scaling::getRasterSize(source.size(), QTransform::fromScale(81, 65), &source).isEmpty());
+}
+
+void ImageScalingTest::testReaderFilters()
+{
+    using Filter = pdf::PDFImageFilter;
+    using Type = Filter::Type;
+    using Strength = Filter::Strength;
+    QImage source(97, 71, QImage::Format_ARGB32);
+    for (int y = 0; y < source.height(); ++y)
+        for (int x = 0; x < source.width(); ++x)
+            source.setPixel(x, y, qRgba((41 * x + 19 * y) % 210 + 20, (13 * x + 5 * y) % 150 + 40,
+                                       (31 * x + 7 * y) % 205 + 10, (5 * x + 9 * y) % 256));
+
+    const QImage original = source.copy();
+    const QImage gray = source.convertToFormat(QImage::Format_Grayscale8); // Padded rows
+    const QImage mask = source.convertToFormat(QImage::Format_Alpha8);
+    pdf::PDFScaledImageCache cache;
+    pdf::PDFScaledImageCache::DrawingPassGuard pass(&cache);
+    QCOMPARE(cache.getFilteredImage(source, {}).cacheKey(), source.cacheKey());
+    for (Type type : { Type::Box, Type::FastGuided, Type::FastBilateral, Type::PermutohedralBilateral,
+                       Type::Propagated, Type::ContrastAdaptiveSharpening, Type::DomainTransformSharpening })
+    {
+        QImage previous = source;
+        QImage previousGray = gray;
+        for (Strength strength : { Strength::Low, Strength::Medium, Strength::High })
+        {
+            const Filter filter{ type, strength };
+            const QImage color = cache.getFilteredImage(source, filter);
+            const QImage filteredGray = filter.apply(gray);
+            QCOMPARE(color.size(), source.size());
+            QCOMPARE(filteredGray.size(), gray.size());
+            QVERIFY(color != previous);
+            QVERIFY(filteredGray != previousGray);
+            QCOMPARE(filter.apply(mask).cacheKey(), mask.cacheKey());
+            QCOMPARE(cache.getFilteredImage(source, filter).cacheKey(), color.cacheKey());
+            for (int y = 0; y < source.height(); ++y)
+                for (int x = 0; x < source.width(); ++x)
+                    QCOMPARE(qAlpha(color.pixel(x, y)), qAlpha(source.pixel(x, y)));
+            previous = color;
+            previousGray = filteredGray;
+        }
+    }
+    QCOMPARE(source, original);
+    QCOMPARE(cache.getImageCount(), size_t(21));
+
+    // A box spanning the join of two processing tiles uses both sides.
+    QImage edge(777, 5, QImage::Format_Grayscale8);
+    edge.fill(0);
+    for (int y = 0; y < edge.height(); ++y)
+        edge.scanLine(y)[383] = 255;
+    const Filter box{ Type::Box, Strength::Low };
+    const QImage blurred = box.apply(edge);
+    QCOMPARE(blurred.constScanLine(2)[384], 85);
+    QCOMPARE(blurred.constScanLine(2)[385], 0);
+}
+
+void ImageScalingTest::testFilterBeforeResize()
+{
+    using Filter = pdf::PDFImageFilter;
+    const Filter filter{ Filter::Type::Box, Filter::Strength::Low };
+    QImage source(91, 73, QImage::Format_RGB32);
+    for (int y = 0; y < source.height(); ++y)
+        for (int x = 0; x < source.width(); ++x)
+            source.setPixel(x, y, (x + y) % 5 ? WHITE : BLACK);
+
+    pdf::PDFPrecompiledPage page;
+    page.addSetWorldMatrix(QTransform());
+    page.addImage(source);
+    page.finalize(0, {});
+    pdf::PDFScaledImageCache cache;
+    pdf::PDFScaledImageCache::DrawingPassGuard pass(&cache);
+    const QImage filtered = filter.apply(source);
+    for (QSize size : { source.size(), QSize(41, 32), QSize(163, 107) })
+    {
+        const auto paint = [&](Filter choice)
+        {
+            QImage target(size, QImage::Format_RGB32);
+            target.fill(Qt::red);
+            QPainter painter(&target);
+            page.draw(&painter, {}, QTransform::fromScale(size.width(), size.height()),
+                      pdf::PDFRenderer::None, 1.0, &cache, choice);
+            painter.end();
+            return target;
+        };
+        const auto reference = [&](const QImage& input)
+        {
+            QImage target(size, QImage::Format_RGB32);
+            target.fill(Qt::red);
+            QPainter painter(&target);
+            painter.setRenderHint(QPainter::SmoothPixmapTransform);
+            painter.translate(0, size.height());
+            painter.scale(1, -1);
+            painter.drawImage(0, 0, pdf::PDFImageScaling::resize(input, size));
+            painter.end();
+            return target;
+        };
+        QCOMPARE(paint(filter), reference(filtered));
+        QCOMPARE(paint({}), reference(source));
+    }
+    // One source across three zoom levels and two pairs of resized variants.
+    QCOMPARE(cache.getImageCount(), size_t(5));
+}
+
+void ImageScalingTest::testFilterCompletion()
+{
+    using Filter = pdf::PDFImageFilter;
+    const Filter previous{ Filter::Type::FastBilateral };
+    const Filter next{ Filter::Type::Box };
+    QImage a(128, 128, QImage::Format_RGB32);
+    a.fill(Qt::white);
+    a.setPixel(32, 32, BLACK);
+    QImage b = a.copy();
+    b.setPixel(65, 65, BLACK);
+
+    pdf::PDFScaledImageCache cache;
+    pdf::PDFScaledImageCache::DrawingPassGuard pass(&cache);
+    int repaints = 0;
+    cache.setFilterUpdateCallback(this, [this, &repaints]()
+    {
+        QCOMPARE(QThread::currentThread(), thread());
+        ++repaints;
+    });
+    QCOMPARE(cache.getFilteredImage(a, previous).cacheKey(), a.cacheKey());
+    cache.clear(); // A stale completion must not populate the new view.
+    QCOMPARE(cache.getFilteredImage(a, next).cacheKey(), a.cacheKey());
+    QCOMPARE(cache.getFilteredImage(b, next).cacheKey(), b.cacheKey());
+    QTRY_COMPARE(repaints, 1);
+    QCOMPARE(cache.getFilteredImage(a, next), next.apply(a));
+    QCOMPARE(cache.getFilteredImage(b, next).cacheKey(), b.cacheKey());
+    QTRY_COMPARE(repaints, 2);
+    QCOMPARE(cache.getFilteredImage(b, next), next.apply(b));
+    QCOMPARE(cache.getImageCount(), size_t(2));
+    cache.clear();
+    QCOMPARE(cache.getMemoryConsumptionEstimate(), qint64(0));
 }
 
 void ImageScalingTest::testRejectedArguments()
