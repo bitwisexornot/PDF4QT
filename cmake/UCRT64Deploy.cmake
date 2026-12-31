@@ -1,3 +1,4 @@
+# UCRT64Deploy.cmake | cmake/UCRT64Deploy.cmake | rev 1.10.0
 # Keep non-packaging builds independent of Python and the Windows deployment tools.
 find_program(PDF4QT_DEPLOY_PYTHON NAMES python3 python)
 if(NOT PDF4QT_DEPLOY_PYTHON)
@@ -45,7 +46,7 @@ endforeach()
 set(_deploy_all "")
 if(PDF4QT_INSTALL_DEPENDENCIES)
     set(_deploy_all ALL)
-    install(DIRECTORY "${_package}/" DESTINATION "${PDF4QT_INSTALL_BIN_DIR}")
+    install(DIRECTORY "${_package}/" DESTINATION "${PDF4QT_INSTALL_BIN_DIR}" PATTERN "settings.toml" EXCLUDE)
 endif()
 
 # A console probe checks the isolated Qt runtime without opening the user's documents or settings.

@@ -1,4 +1,4 @@
-# CMakeLists.txt | Pdf4QtApp/CMakeLists.txt | rev 1.8.0
+# CMakeLists.txt | Pdf4QtApp/CMakeLists.txt | rev 1.10.0
 # MIT License
 #
 # Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -23,7 +23,19 @@
 
 if(PDF4QT_READER_ONLY)
     add_library(Pdf4QtReader OBJECT readerview.cpp readerview.h readerfeatures.cpp readerfeatures.h
-                                   readerwindow.cpp readerwindow.h)
+                                   readerwindow.cpp readerwindow.h readersettings.cpp readersettings.h)
+    target_link_libraries(Pdf4QtReader PRIVATE Pdf4QtToml)
+    qt_add_resources(Pdf4QtReader reader_defaults PREFIX "/reader" FILES settings.toml)
+
+    # Seed the portable file once. Reconfiguring or reinstalling preserves user edits.
+    if(NOT EXISTS "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/settings.toml")
+        configure_file(settings.toml "${CMAKE_BINARY_DIR}/${PDF4QT_INSTALL_BIN_DIR}/settings.toml" COPYONLY)
+    endif()
+    set(settings_dest "${PDF4QT_INSTALL_BIN_DIR}")
+    install(CODE "
+        if(NOT EXISTS \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${settings_dest}/settings.toml\")
+            file(INSTALL \"${CMAKE_CURRENT_SOURCE_DIR}/settings.toml\" DESTINATION \"\${CMAKE_INSTALL_PREFIX}/${settings_dest}\")
+        endif()")
     target_include_directories(Pdf4QtReader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(Pdf4QtReader PUBLIC Pdf4QtLibCore Pdf4QtLibWidgets Qt6::Core Qt6::Gui
                                              Qt6::Widgets Qt6::PrintSupport Qt6::Concurrent)
