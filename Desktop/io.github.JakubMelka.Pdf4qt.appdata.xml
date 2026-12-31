@@ -46,6 +46,15 @@
     <mediatype>application/x-ocr-project</mediatype>
   </provides>
   <releases>
+    <release version="1.8.0.0" date="2026-12-31">
+      <description>
+        <ul>
+          <li>Filter enlarged and reduced images using a bundled SIMD resizer.</li>
+          <li>Preserve ink coverage in reduced scans and opacity in soft masks.</li>
+          <li>Build a standalone reader by default with MSYS2 UCRT64.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.7.2.0" date="2026-12-13">
       <description>
         <ul>

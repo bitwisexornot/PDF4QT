@@ -3,6 +3,8 @@
 
 # PDF4QT
 
+**Reader source release 1.8.0** · [MSYS2 UCRT64 build instructions](#msys2-ucrt64) · Windows version `1.8.0.0`
+
 **(c) Jakub Melka 2018-2026**
 
 **Mgr.Jakub.Melka@gmail.com**
