@@ -1,6 +1,8 @@
-// readerwindow.h | Pdf4QtApp/readerwindow.h | rev 1.9.0
+// readerwindow.h | Pdf4QtApp/readerwindow.h | rev 1.10.0
 #ifndef PDF4QT_READERWINDOW_H
 #define PDF4QT_READERWINDOW_H
+
+#include "readersettings.h"
 
 #include <QMainWindow>
 
@@ -24,11 +26,13 @@ class ReaderWindow final : public QMainWindow
     Q_OBJECT
 
 public:
-    explicit ReaderWindow(QWidget* parent = nullptr);
+    explicit ReaderWindow(QWidget* parent = nullptr, ReaderSettings settings = {});
+    ReaderSettings settings() const;
     ~ReaderWindow() override;
     void openFile(const QString& fileName);
 
 protected:
+    void changeEvent(QEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
@@ -37,6 +41,8 @@ private:
     ReaderView* view() const;
     PDFDrawWidgetProxy* proxy() const;
     void chooseFiles();
+    void applyDefaults(ReaderView* tab);
+    void addFiltersMenu(QMenu* display);
     void closeTab(int index);
     void activateTab();
     void refresh();
@@ -45,6 +51,8 @@ private:
     const PDFOutlineItem* outlineItem(QTreeWidgetItem* item) const;
     void populateOutline(QTreeWidgetItem* parent);
 
+    ReaderSettings m_defaults;
+    ReaderSettings m_lastSettings;
     QStackedWidget* m_stack;
     QTabWidget* m_tabs;
     QDockWidget* m_sidebar;
@@ -58,7 +66,11 @@ private:
     QAction* m_select;
     QAction* m_firstPageOnRightSide;
     QAction* m_autoCropPages;
+    QAction* m_maximize = nullptr;
     QAction* m_fullScreen;
+    QActionGroup* m_filters;
+    QActionGroup* m_strengths;
+    QMenu* m_strengthMenu;
     QActionGroup* m_layout;
     QList<QAction*> m_documentActions;
 };

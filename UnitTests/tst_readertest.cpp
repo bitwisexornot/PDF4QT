@@ -38,6 +38,8 @@ private slots:
     void search();
     void closeDuringSearch();
     void readerWindow();
+    void filtersAndPreferences();
+    void settingsFile();
     void facingPages();
     void autoCropPages();
     void autoCropRotatedNote();
@@ -259,6 +261,137 @@ void ReaderTest::readerWindow()
     QVERIFY(!page->isEnabled());
     window.openFile(m_fileName);
     QCOMPARE(tabs->count(), 1);
+}
+
+void ReaderTest::filtersAndPreferences()
+{
+    using Type = pdf::PDFImageFilter::Type;
+    using Strength = pdf::PDFImageFilter::Strength;
+    using Settings = pdf::ReaderSettings;
+    pdf::ReaderWindow window;
+    window.show();
+    auto* filters = window.findChild<QMenu*>(QStringLiteral("imageFilters"));
+    auto* crop = window.findChild<QAction*>(QStringLiteral("autoCropPages"));
+    auto* maximize = window.findChild<QAction*>(QStringLiteral("maximizeWindow"));
+    QVERIFY(filters && crop && maximize && maximize->isCheckable());
+    QVERIFY(!filters->menuAction()->isEnabled());
+    auto* menu = qobject_cast<QMenu*>(crop->parent());
+    QVERIFY(menu);
+    QCOMPARE(menu->actions().indexOf(filters->menuAction()), menu->actions().indexOf(crop) + 1);
+    maximize->trigger();
+    QTRY_VERIFY(window.isMaximized() && maximize->isChecked());
+    maximize->trigger();
+    QTRY_VERIFY(!window.isMaximized() && !maximize->isChecked());
+
+    window.openFile(m_fileName);
+    QVERIFY(filters->menuAction()->isEnabled());
+    auto* view = window.findChild<pdf::ReaderView*>();
+    QVERIFY(view);
+    auto* proxy = view->widget()->getDrawWidgetProxy();
+    QCOMPARE(proxy->getPageLayout(), pdf::PageLayout::SinglePage);
+    QCOMPARE(proxy->getImageFilter().type, Type::None);
+    const auto items = filters->actions();
+    auto* strengthMenu = items.last()->menu();
+    QVERIFY(strengthMenu && !strengthMenu->isEnabled());
+    int count = 0;
+    for (auto* item : items)
+    {
+        if (!item->isCheckable())
+            continue;
+        item->trigger();
+        QCOMPARE(std::count_if(items.begin(), items.end(), [](QAction* a) { return a->isChecked(); }), 1);
+        QCOMPARE(proxy->getImageFilter().type, Type(count));
+        if (count++)
+        {
+            QVERIFY(strengthMenu->isEnabled());
+            QCOMPARE(strengthMenu->actions().size(), 3);
+            for (auto* strength : strengthMenu->actions())
+            {
+                strength->trigger();
+                QCOMPARE(proxy->getImageFilter().strength, Strength(strength->data().toInt()));
+            }
+        }
+    }
+    QCOMPARE(count, 8);
+    crop->trigger();
+    window.findChild<QAction*>(QStringLiteral("facingPages"))->trigger();
+    window.findChild<QAction*>(QStringLiteral("firstPageOnRightSide"))->trigger();
+    window.findChild<QAction*>(QStringLiteral("fitHeight"))->trigger();
+    const auto saved = window.settings();
+    QVERIFY(saved.right && saved.autoCrop && saved.layout == Settings::Layout::Facing);
+    QCOMPARE(saved.zoom, Settings::Zoom::Height);
+    QCOMPARE(saved.filter.type, Type::DomainTransformSharpening);
+    QCOMPARE(saved.filter.strength, Strength::High);
+
+    const auto other = m_directory.filePath(QStringLiteral("Unfiltered.pdf"));
+    QVERIFY(QFile::copy(m_fileName, other));
+    window.openFile(other);
+    QVERIFY(items.first()->isChecked() && !strengthMenu->isEnabled());
+    window.openFile(m_fileName);
+    QVERIFY(window.settings() == saved);
+    items.first()->trigger();
+    QCOMPARE(proxy->getImageFilter().type, Type::None);
+
+    pdf::ReaderWindow restored(nullptr, saved);
+    restored.show();
+    restored.openFile(m_fileName);
+    QVERIFY(restored.settings() == saved);
+    auto* tabs = restored.findChild<QTabWidget*>();
+    QVERIFY(tabs);
+    tabs->tabCloseRequested(0);
+    QCOMPARE(tabs->count(), 0);
+    QVERIFY(restored.settings() == saved);
+}
+
+void ReaderTest::settingsFile()
+{
+    using Settings = pdf::ReaderSettings;
+    using File = pdf::ReaderSettingsFile;
+    const QString path = m_directory.filePath(QStringLiteral("settings.toml"));
+    const auto read = [&]()
+    {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    const auto write = [&](const QByteArray& bytes)
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), bytes.size());
+    };
+    const File initial(path);
+    QVERIFY(initial.settings() == Settings());
+    QVERIFY(initial.settings().maximized);
+    QVERIFY(initial.save(initial.settings()));
+    QVERIFY(read().contains("# Page layout"));
+    const File input(path);
+    auto prefs = input.settings();
+    prefs.layout = Settings::Layout::Facing;
+    prefs.maximized = false;
+    prefs.autoCrop = prefs.right = prefs.selectText = true;
+    prefs.zoom = Settings::Zoom::Percent;
+    prefs.zoomPercent = 145;
+    prefs.filter = { pdf::PDFImageFilter::Type::FastBilateral, pdf::PDFImageFilter::Strength::High };
+    QVERIFY(input.save(prefs));
+    QVERIFY(File(path).settings() == prefs);
+    QVERIFY(read().contains("# Page layout"));
+    const File stale(path);
+    write("layout = 'continuous' # local comment\n");
+    QVERIFY(!stale.save(Settings()));
+    const File partial(path);
+    QCOMPARE(partial.settings().layout, Settings::Layout::Continuous);
+    QVERIFY(partial.save(prefs));
+    QVERIFY(read().contains("# local comment"));
+    QVERIFY(File(path).settings() == prefs);
+    for (const QByteArray bad : { QByteArray("layout = ["), QByteArray("zoom_percent = 7000"),
+                                  QByteArray("filter = 'unrecognized'"), QByteArray("other = true"),
+                                  QByteArray("select_text = 123"), QByteArray(65537, '#') })
+    {
+        write(bad);
+        const File invalid(path);
+        QVERIFY(!invalid.save(prefs));
+        QCOMPARE(read(), bad);
+    }
 }
 
 void ReaderTest::facingPages()

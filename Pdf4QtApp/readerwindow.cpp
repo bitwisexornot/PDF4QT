@@ -1,4 +1,4 @@
-// readerwindow.cpp | Pdf4QtApp/readerwindow.cpp | rev 1.9.0
+// readerwindow.cpp | Pdf4QtApp/readerwindow.cpp | rev 1.10.0
 #include "readerwindow.h"
 #include "readerfeatures.h"
 #include "readerview.h"
@@ -16,6 +16,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
@@ -37,8 +38,10 @@
 namespace pdf
 {
 
-ReaderWindow::ReaderWindow(QWidget* parent) :
+ReaderWindow::ReaderWindow(QWidget* parent, ReaderSettings settings) :
     QMainWindow(parent),
+    m_defaults(settings),
+    m_lastSettings(settings),
     m_stack(new QStackedWidget(this)),
     m_tabs(new QTabWidget(this)),
     m_sidebar(new QDockWidget(tr("Contents"), this)),
@@ -230,6 +233,7 @@ ReaderWindow::ReaderWindow(QWidget* parent) :
     });
     m_autoCropPages->setObjectName(QStringLiteral("autoCropPages"));
     m_autoCropPages->setCheckable(true);
+    addFiltersMenu(display);
     display->addSeparator();
     m_outline->setHeaderHidden(true);
     m_outline->setUniformRowHeights(true);
@@ -248,6 +252,16 @@ ReaderWindow::ReaderWindow(QWidget* parent) :
         if (const auto* entry = outlineItem(item))
             view()->followLink(entry->getAction());
     });
+    m_maximize = display->addAction(tr("Maximize window"), this, [this]()
+    {
+        if (m_maximize->isChecked())
+            showMaximized();
+        else
+            showNormal();
+    });
+    m_maximize->setObjectName(QStringLiteral("maximizeWindow"));
+    m_maximize->setCheckable(true);
+
     m_fullScreen = display->addAction(tr("Full screen"), QKeySequence(Qt::Key_F11), this, [this]()
     {
         const bool enter = !isFullScreen();
@@ -282,6 +296,123 @@ ReaderWindow::ReaderWindow(QWidget* parent) :
     m_searchBar->addAction(tr("Close"), this, &ReaderWindow::hideSearch);
     m_searchBar->hide();
     activateTab();
+}
+
+void ReaderWindow::changeEvent(QEvent* event)
+{
+    QMainWindow::changeEvent(event);
+    if (m_maximize && event->type() == QEvent::WindowStateChange)
+    {
+        m_maximize->setChecked(isMaximized());
+        m_maximize->setEnabled(!isFullScreen());
+    }
+}
+
+void ReaderWindow::addFiltersMenu(QMenu* display)
+{
+    auto* menu = display->addMenu(tr("Filters"));
+    menu->setObjectName(QStringLiteral("imageFilters"));
+    m_documentActions.append(menu->menuAction());
+    m_filters = new QActionGroup(menu);
+    m_strengths = new QActionGroup(menu);
+    using Type = PDFImageFilter::Type;
+    using Strength = PDFImageFilter::Strength;
+
+    const auto addFilter = [this, menu](const QString& name, Type type)
+    {
+        auto* item = menu->addAction(name);
+        item->setCheckable(true);
+        item->setData(int(type));
+        m_filters->addAction(item);
+    };
+    addFilter(tr("None"), Type::None);
+    menu->addSeparator();
+    addFilter(tr("Box"), Type::Box);
+    addFilter(tr("Fast guided"), Type::FastGuided);
+    addFilter(tr("Fast bilateral"), Type::FastBilateral);
+    addFilter(tr("Permutohedral bilateral"), Type::PermutohedralBilateral);
+    addFilter(tr("Propagated"), Type::Propagated);
+    addFilter(tr("Contrast adaptive sharpening"), Type::ContrastAdaptiveSharpening);
+    addFilter(tr("Domain transform sharpening"), Type::DomainTransformSharpening);
+    menu->addSeparator();
+    m_strengthMenu = menu->addMenu(tr("Strength"));
+    const auto addStrength = [this](const QString& name, Strength strength)
+    {
+        auto* item = m_strengthMenu->addAction(name);
+        item->setCheckable(true);
+        item->setData(int(strength));
+        m_strengths->addAction(item);
+    };
+    addStrength(tr("Low"), Strength::Low);
+    addStrength(tr("Medium"), Strength::Medium);
+    addStrength(tr("High"), Strength::High);
+
+    const auto activate = [this]()
+    {
+        if (view())
+        {
+            proxy()->setImageFilter({ Type(m_filters->checkedAction()->data().toInt()),
+                                      Strength(m_strengths->checkedAction()->data().toInt()) });
+            refresh();
+        }
+    };
+    connect(m_filters, &QActionGroup::triggered, this, activate);
+    connect(m_strengths, &QActionGroup::triggered, this, activate);
+}
+
+void ReaderWindow::applyDefaults(ReaderView* tab)
+{
+    auto* canvas = tab->widget()->getDrawWidgetProxy();
+    tab->setFirstPageOnRightSide(m_defaults.right);
+    switch (m_defaults.layout)
+    {
+        case ReaderSettings::Layout::Single: canvas->setPageLayout(PageLayout::SinglePage); break;
+        case ReaderSettings::Layout::Continuous: canvas->setPageLayout(PageLayout::OneColumn); break;
+        case ReaderSettings::Layout::Facing:
+            canvas->setPageLayout(m_defaults.right ? PageLayout::TwoColumnRight : PageLayout::TwoColumnLeft);
+            break;
+    }
+    canvas->setImageFilter(m_defaults.filter);
+    tab->setAutoCropPages(m_defaults.autoCrop);
+    tab->setSelectText(m_defaults.selectText);
+    switch (m_defaults.zoom)
+    {
+        case ReaderSettings::Zoom::Width: canvas->performOperation(PDFDrawWidgetProxy::ZoomFitWidth); break;
+        case ReaderSettings::Zoom::Height: canvas->performOperation(PDFDrawWidgetProxy::ZoomFitHeight); break;
+        case ReaderSettings::Zoom::Page: canvas->performOperation(PDFDrawWidgetProxy::ZoomFit); break;
+        case ReaderSettings::Zoom::Percent: canvas->zoom(m_defaults.zoomPercent / 100.0); break;
+    }
+    canvas->goToPage(0);
+    refresh();
+}
+
+ReaderSettings ReaderWindow::settings() const
+{
+    ReaderSettings result = m_lastSettings;
+    result.maximized = isMaximized();
+    if (auto* tab = view())
+    {
+        result.right = tab->firstPageOnRightSide();
+        result.autoCrop = tab->isAutoCropPages();
+        result.selectText = tab->isSelectingText();
+        result.filter = proxy()->getImageFilter();
+        const auto mode = proxy()->getPageLayout();
+        result.layout = mode == PageLayout::SinglePage ? ReaderSettings::Layout::Single :
+                        mode == PageLayout::OneColumn ? ReaderSettings::Layout::Continuous : ReaderSettings::Layout::Facing;
+        const auto hint = proxy()->getZoomFitHint();
+        if (hint)
+        {
+            using Hint = PDFDrawWidgetProxy::ZoomHint;
+            result.zoom = *hint == Hint::FitWidth ? ReaderSettings::Zoom::Width :
+                          *hint == Hint::FitHeight ? ReaderSettings::Zoom::Height : ReaderSettings::Zoom::Page;
+        }
+        else
+        {
+            result.zoom = ReaderSettings::Zoom::Percent;
+            result.zoomPercent = qRound(proxy()->getZoom() * 100);
+        }
+    }
+    return result;
 }
 
 ReaderWindow::~ReaderWindow()
@@ -348,8 +479,7 @@ void ReaderWindow::openFile(const QString& fileName)
     const int index = m_tabs->addTab(tab, file.fileName().replace('&', QStringLiteral("&&")));
     m_tabs->setTabToolTip(index, Qt::convertFromPlainText(file.absoluteFilePath()));
     m_tabs->setCurrentIndex(index);
-    tab->widget()->getDrawWidgetProxy()->performOperation(PDFDrawWidgetProxy::ZoomFitWidth);
-    tab->widget()->getDrawWidgetProxy()->goToPage(0);
+    applyDefaults(tab);
 }
 
 void ReaderWindow::closeTab(int index)
@@ -357,6 +487,8 @@ void ReaderWindow::closeTab(int index)
     auto* tab = qobject_cast<ReaderView*>(m_tabs->widget(index));
     if (!tab)
         return;
+    if (m_tabs->count() == 1)
+        m_lastSettings = settings();
     tab->features()->setDocument({});
     m_tabs->removeTab(index);
     PDFDeferredDeletion::retire(tab);
@@ -411,6 +543,12 @@ void ReaderWindow::refresh()
     m_firstPageOnRightSide->setEnabled(tab && mode == PageLayout::TwoColumnLeft);
     m_firstPageOnRightSide->setChecked(tab && tab->firstPageOnRightSide());
     m_autoCropPages->setChecked(tab && tab->isAutoCropPages());
+    const auto filter = tab ? proxy()->getImageFilter() : m_defaults.filter;
+    for (auto* item : m_filters->actions())
+        item->setChecked(item->data().toInt() == int(filter.type));
+    for (auto* item : m_strengths->actions())
+        item->setChecked(item->data().toInt() == int(filter.strength));
+    m_strengthMenu->setEnabled(tab && filter.type != PDFImageFilter::Type::None);
 }
 
 void ReaderWindow::search(bool backward)
