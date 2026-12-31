@@ -1,3 +1,4 @@
+// pdfpainter.h | Pdf4QtLibCore/sources/pdfpainter.h | rev 1.10.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -219,12 +220,14 @@ public:
     ///        drawings, so an image drawn at the same size again is scaled only once.
     ///        The cache is not thread safe - pass nullptr, when the page is drawn
     ///        from a worker thread.
+    /// \param filter Optional reader-only filter for the original raster images.
     void draw(QPainter* painter,
               const QRectF& cropBox,
               const QTransform& pagePointToDevicePointMatrix,
               PDFRenderer::Features features,
               PDFReal opacity,
-              PDFScaledImageCache* scaledImageCache = nullptr) const;
+              PDFScaledImageCache* scaledImageCache = nullptr,
+              PDFImageFilter filter = {}) const;
 
     /// Redacts the page (plan of step 6 of phase 2, 5.4 with B138, B140 - B142, B152, R6-7, R6-18,
     /// Q6.11): every content in the redacted areas and outside of the kept rectangle is removed - the

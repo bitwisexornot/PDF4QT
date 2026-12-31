@@ -1,4 +1,4 @@
-# CMakeLists.txt | Pdf4QtLibCore/CMakeLists.txt | rev 1.8.0
+# CMakeLists.txt | Pdf4QtLibCore/CMakeLists.txt | rev 1.10.0
 # MIT License
 #
 # Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -309,6 +309,8 @@ set(_core_sources
     sources/pdfdocumentsanitizer.cpp
     sources/pdfimageconversion.h
     sources/pdfimageconversion.cpp
+    sources/pdfimagefilter.h
+    sources/pdfimagefilter.cpp
     sources/pdfimagescaling.h
     sources/pdfimagescaling.cpp
     sources/pdfbitonaldocumentcreator.h
@@ -563,7 +565,7 @@ if(PDF4QT_READER_ONLY)
         action annotation annotationmanipulator annotationproperties blendfunction blpainter catalog
         ccittfaxdecoder ccittfaxencoder certificatemanager certificatestore cms colorconvertor
         colorspaces document documentbuilder documentreader documenttextindex documentwriter encoding
-        executionpolicy file font form formfieldformat function image imageconversion imagescaling
+        executionpolicy file font form formfieldformat function image imageconversion imagefilter imagescaling
         jbig2decoder jbig2encoder measure multimedia nametounicode object objectutils optionalcontent
         outline page pagecontentprocessor pagetransition painter painterutils parser pathboolean pattern
         pkcs12reader progress renderer resourcewalk securityhandler signaturehandler snapper streamfilters
@@ -604,7 +606,7 @@ GENERATE_EXPORT_HEADER(Pdf4QtLibCore
 
 # Search the selected Blend2D headers before common dependency prefixes,
 # which may also contain a different version of Blend2D.
-target_link_libraries(Pdf4QtLibCore PRIVATE blend2d::blend2d Pdf4QtImageProcessing)
+target_link_libraries(Pdf4QtLibCore PRIVATE blend2d::blend2d Pdf4QtImageProcessing Pdf4QtImageFilter)
 
 if(PDF4QT_READER_ONLY)
     target_compile_definitions(Pdf4QtLibCore PRIVATE PDF4QT_READER_ONLY=1)

@@ -1,4 +1,4 @@
-// pdfpainter.cpp | Pdf4QtLibCore/sources/pdfpainter.cpp | rev 1.8.0
+// pdfpainter.cpp | Pdf4QtLibCore/sources/pdfpainter.cpp | rev 1.10.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -562,7 +562,8 @@ void PDFPrecompiledPage::draw(QPainter* painter,
                               const QTransform& pagePointToDevicePointMatrix,
                               PDFRenderer::Features features,
                               PDFReal opacity,
-                              PDFScaledImageCache* scaledImageCache) const
+                              PDFScaledImageCache* scaledImageCache,
+                              PDFImageFilter filter) const
 {
     Q_ASSERT(painter);
     Q_ASSERT(pagePointToDevicePointMatrix.isInvertible());
@@ -614,13 +615,29 @@ void PDFPrecompiledPage::draw(QPainter* painter,
 
                 // Keep the page at its original resolution. Only the drawing pass
                 // caches the size needed for the current zoom and device pixel ratio.
+                QImage filtered;
                 QImage scaled;
                 const QImage* image = &data.image;
-                const QSize size = PDFImageScaling::getRasterSize(image->size(), painter->deviceTransform(), painter->device());
+                auto imageType = data.imageType;
+                QSize size = PDFImageScaling::getRasterSize(image->size(), painter->deviceTransform(), painter->device());
+                if (filter.type != PDFImageFilter::Type::None &&
+                    imageType != PDFImageScaling::ImageType::StencilMask &&
+                    PDFImageScaling::isDownscalingEnabled(painter->device(), imageType, true))
+                {
+                    filtered = scaledImageCache ? scaledImageCache->getFilteredImage(data.image, filter, size)
+                                                : filter.apply(data.image);
+                    if (!filtered.isNull() && filtered.cacheKey() != data.image.cacheKey())
+                    {
+                        image = &filtered;
+                        imageType = PDFImageScaling::ImageType::Generic;
+                        if (image->size() == size)
+                            size = {}; // A large scan was filtered and resized in the worker.
+                    }
+                }
                 if (!size.isEmpty())
                 {
-                    scaled = scaledImageCache ? scaledImageCache->getScaledImage(*image, size, data.imageType)
-                                              : PDFImageScaling::scaleDown(*image, size, data.imageType);
+                    scaled = scaledImageCache ? scaledImageCache->getScaledImage(*image, size, imageType)
+                                              : PDFImageScaling::scaleDown(*image, size, imageType);
                     if (!scaled.isNull())
                     {
                         image = &scaled;
