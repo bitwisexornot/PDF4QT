@@ -116,7 +116,7 @@ QRectF detectPageBounds(const PDFPrecompiledPage& page, const QRectF& box, const
 ReaderView::ReaderView(QWidget* parent) :
     QWidget(parent),
     m_cms(new PDFCMSManager(this)),
-    m_widget(new PDFWidget(m_cms, RendererEngine::QPainter, this)),
+    m_widget(new PDFWidget(m_cms, RendererEngine::Blend2D_SingleThread, this)),
     m_annotations(new PDFWidgetAnnotationManager(m_widget->getDrawWidgetProxy(), this)),
     m_forms(new PDFWidgetFormManager(m_widget->getDrawWidgetProxy(), this)),
     m_tools(new PDFToolManager(m_widget->getDrawWidgetProxy(), this)),

@@ -1,4 +1,4 @@
-// pdfdrawspacecontroller.cpp | Pdf4QtLibWidgets/sources/pdfdrawspacecontroller.cpp | rev 1.9.0
+// pdfdrawspacecontroller.cpp | Pdf4QtLibWidgets/sources/pdfdrawspacecontroller.cpp | rev 1.10.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -574,6 +574,7 @@ PDFDrawWidgetProxy::PDFDrawWidgetProxy(QObject* parent) :
     m_cacheClearTimer(new QTimer(this)),
     m_rendererEngine(RendererEngine::Blend2D_MultiThread)
 {
+    m_scaledImageCache.setFilterUpdateCallback(this, [this]() { Q_EMIT pageImageChanged(true, {}); });
     m_controller = new PDFDrawSpaceController(this);
     connect(m_controller, &PDFDrawSpaceController::drawSpaceChanged, this, &PDFDrawWidgetProxy::update);
     connect(m_compiler, &PDFAsynchronousPageCompiler::renderingError, this, &PDFDrawWidgetProxy::renderingError);
@@ -1241,7 +1242,8 @@ void PDFDrawWidgetProxy::drawPages(QPainter* painter, QRect rect, PDFRenderer::F
 
                 // The PDF crop box is unchanged. Clip all paint passes, including
                 // previews and annotation overlays, to the smaller displayed page.
-                const bool clipped = m_controller->hasPageViewBoxes();
+                const bool clipped = m_controller->hasPageViewBoxes() &&
+                                     getPageViewBox(item.pageIndex) != page->getMediaBox();
                 if (clipped)
                 {
                     painter->save();
@@ -1252,7 +1254,7 @@ void PDFDrawWidgetProxy::drawPages(QPainter* painter, QRect rect, PDFRenderer::F
 
                 if (isCompiledPageValid)
                 {
-                    compiledPage->draw(painter, page->getCropBox(), matrix, features, groupInfo.transparency, &m_scaledImageCache);
+                    compiledPage->draw(painter, page->getCropBox(), matrix, features, groupInfo.transparency, &m_scaledImageCache, m_imageFilter);
                 }
 
                 else if (const auto preview = m_compiler->getPreview(item.pageIndex))
@@ -2020,6 +2022,16 @@ void PDFDrawWidgetProxy::goToPageAndEnsureVisible(PDFInteger pageIndex, QRectF e
 QRectF PDFDrawWidgetProxy::getPageViewBox(PDFInteger pageIndex) const
 {
     return m_controller->getPageViewBox(pageIndex);
+}
+
+void PDFDrawWidgetProxy::setImageFilter(PDFImageFilter filter)
+{
+    if (filter == m_imageFilter)
+        return;
+
+    m_imageFilter = filter;
+    m_scaledImageCache.clear();
+    Q_EMIT pageImageChanged(true, {});
 }
 
 void PDFDrawWidgetProxy::setPageViewBoxes(const QMap<PDFInteger, QRectF>& boxes)
