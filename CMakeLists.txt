@@ -1,4 +1,4 @@
-# CMakeLists.txt | CMakeLists.txt | rev 1.9.0
+# CMakeLists.txt | CMakeLists.txt | rev 1.10.0
 # MIT License
 #
 # Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -23,7 +23,7 @@
 
 cmake_minimum_required(VERSION 3.30)
 
-set(PDF4QT_VERSION 1.9.0.0)
+set(PDF4QT_VERSION 1.10.0.0)
 message(STATUS "Build type - CMAKE_BUILD_TYPE: ${CMAKE_BUILD_TYPE}")
 
 project(PDF4QT VERSION ${PDF4QT_VERSION} LANGUAGES C CXX)

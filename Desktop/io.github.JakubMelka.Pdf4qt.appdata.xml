@@ -46,6 +46,16 @@
     <mediatype>application/x-ocr-project</mediatype>
   </provides>
   <releases>
+    <release version="1.10.0.0" date="2026-12-31">
+      <description>
+        <ul>
+          <li>Build the bundled Blend2D rasterizer with AsmJit enabled by default.</li>
+          <li>Start the standalone reader maximized in single-page mode and save portable preferences.</li>
+          <li>Choose among seven smoothing and sharpening filters before image resizing.</li>
+          <li>Keep sticky notes visible when cropping rotated pages.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.9.0.0" date="2026-12-31">
       <description>
         <ul>

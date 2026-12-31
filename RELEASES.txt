@@ -1,5 +1,11 @@
 CURRENT:
 
+V: 1.10.0.0 31.12.2026
+ - Bundle Blend2D 0.22.0 with embedded AsmJit and build the rasterizer as part of PDF4QT.
+ - Start the reader maximized in single-page mode and remember view settings in settings.toml.
+ - Apply one of seven image filters at low, medium or high strength before image resizing.
+ - Preserve rotated sticky notes when cropping pages and reset stale drawing clips.
+
 V: 1.9.0.0 31.12.2026
  - Choose a right-hand cover in the reader's Facing pages layout.
  - Hide white margins with Auto-crop Pages. This view setting preserves the source PDF and printed pages.
