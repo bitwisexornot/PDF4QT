@@ -26,7 +26,7 @@ cmake_minimum_required(VERSION 3.30)
 set(PDF4QT_VERSION 1.9.0.0)
 message(STATUS "Build type - CMAKE_BUILD_TYPE: ${CMAKE_BUILD_TYPE}")
 
-project(PDF4QT VERSION ${PDF4QT_VERSION} LANGUAGES CXX)
+project(PDF4QT VERSION ${PDF4QT_VERSION} LANGUAGES C CXX)
 
 message("VCPKG Enabled: " ${VCPKG_TOOLCHAIN})
 
@@ -440,6 +440,9 @@ configure_file(config.h.cmake config.h)
 
 add_subdirectory(third_party/image-processing)
 add_subdirectory(third_party/image-filter)
+if(PDF4QT_READER_ONLY)
+    add_subdirectory(third_party/toml-c)
+endif()
 add_subdirectory(Pdf4QtLibCore)
 
 # License texts of the third-party libraries, fonts and data, which the packages carry. They are

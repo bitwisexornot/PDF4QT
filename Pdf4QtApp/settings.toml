@@ -1,0 +1,28 @@
+# settings.toml | Pdf4QtApp/settings.toml | rev 1.10.0
+# PDF4QT Reader saves the active tab's view here when the window closes.
+# Boolean options accept true or false. Edit this file while the reader is closed.
+
+# Open maximized. Use View > Maximize window to return to a normal window.
+maximized = true
+
+# Page layout accepts "single", "continuous" or "facing".
+layout = "single"
+# In facing mode, show the cover alone on the right.
+first_page_on_right = false
+# Hide white margins on screen. Printing uses the original page.
+auto_crop_pages = false
+# Start with the text selection tool active.
+select_text = false
+
+# Zoom accepts "width", "height", "page" or "percent".
+zoom = "width"
+# Used only for "percent". Allowed range is 8 to 6400.
+zoom_percent = 100
+
+# Select one image filter to run before resizing.
+# Choices are "none", "box", "fast_guided", "fast_bilateral",
+# "permutohedral_bilateral", "propagated", "contrast_adaptive_sharpening"
+# and "domain_transform_sharpening".
+filter = "none"
+# Filter strength accepts "low", "medium" or "high".
+strength = "medium"
