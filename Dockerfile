@@ -1,3 +1,4 @@
+# Dockerfile | Dockerfile | rev 1.10.0
 FROM ubuntu:22.04 AS builder_pdf4qt
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -6,7 +7,7 @@ ENV LC_ALL=C.UTF-8
 
 # Install required packages (base + Qt dependencies)
 RUN apt update && apt install -y \
-    git build-essential cmake curl unzip ninja-build \
+    git build-essential curl unzip ninja-build \
     g++ wget pkg-config make zip tar python3 nano sudo \
     software-properties-common ca-certificates gnupg \
     lsb-release libfontconfig-dev libpulse-dev libpulse0 \
@@ -31,7 +32,8 @@ WORKDIR /root
 RUN git clone https://github.com/JakubMelka/PDF4QT.git
 ENV VCPKG_OVERLAY_PORTS=/root/PDF4QT/vcpkg/overlays/linux:/root/PDF4QT/vcpkg/overlays/general
 
-RUN pip install aqtinstall
+# Ubuntu 22.04 ships CMake 3.22. The bundled rasterizer requires 3.30 or later.
+RUN pip install aqtinstall cmake==3.31.6
 
 RUN aqt list-qt linux desktop --arch 6.9.1 > /root/available_qt_versions.txt
 
@@ -54,9 +56,6 @@ RUN echo 'export PATH=/opt/Qt/6.9.1/gcc_64/bin:$PATH' >> /root/.bashrc && \
     echo 'export PDF4QT_QT_ROOT=/opt/Qt/6.9.1/gcc_64' >> /root/.bashrc && \
     echo 'export LD_LIBRARY_PATH=/opt/Qt/6.9.1/gcc_64/lib:$LD_LIBRARY_PATH' >> /root/.bashrc && \
     echo 'export QT_QPA_PLATFORM=offscreen' >> /root/.bashrc  
-
-# Reinstall essential tools (redundant but safe)
-RUN apt update && apt install -y build-essential cmake g++ make ninja-build && apt clean
 
 # Final working directory
 WORKDIR /root/PDF4QT

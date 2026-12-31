@@ -1,4 +1,7 @@
+<!-- build.md | arch/build.md | rev 1.10.0 -->
 # Build
+
+Use CMake 3.30 or newer. The regular build compiles [Blend2D and AsmJit](../third_party/blend2d.md) from the source tree. On x86, x86-64 and AArch64 it enables JIT by default. Pass `-DBLEND2D_NO_JIT=ON` to use the portable renderer.
 
     cmake -B build -S . -DCMAKE_TOOLCHAIN_FILE=$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake -DCMAKE_BUILD_TYPE=Debug
     cmake --build build -j
