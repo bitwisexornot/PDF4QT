@@ -192,10 +192,25 @@ The [filter sources and notices](third_party/image-filter/THIRD_PARTY_NOTICES.md
 are bundled with the project.
 
 The reader uses [settings.toml](Pdf4QtApp/settings.toml) beside the executable. Edit
-it while the reader is closed. New tabs start from the saved preferences. On exit the
-reader records window maximization and the active tab's layout, cover side, cropping,
-selection tool, zoom, filter and strength. Closing the final tab retains its choices.
-The file contains no document names or history.
+it while the reader is closed. Each setting has a comment explaining its effect and
+valid values. New tabs use the saved preferences. On normal exit, the reader saves
+the window and active tab settings. Closing the last tab retains its choices.
+The file contains no document names, search terms or reading history.
+
+| Setting | Default | Reader behavior |
+| --- | --- | --- |
+| `maximized` | `true` | Start maximized. Use **View → Maximize window** to change this. |
+| `full_screen` | `false` | Enter full screen when the first PDF opens. F11 toggles it. Esc exits. |
+| `show_contents` | `false` | Show the Contents pane when the PDF has an outline. F12 toggles it. |
+| `layout` | `"single"` | Choose `"single"`, `"continuous"` or `"facing"`. |
+| `first_page_on_right` | `false` | In facing mode, show the first page as a right-hand cover when enabled. |
+| `auto_crop_pages` | `false` | Hide white margins on screen. |
+| `rotation_degrees` | `0` | Add 0, 90, 180 or 270 degrees clockwise to the document's rotation. |
+| `select_text` | `false` | Start in text selection mode when enabled. |
+| `zoom` | `"width"` | Choose `"width"`, `"height"`, `"page"` or `"percent"`. |
+| `zoom_percent` | `100` | Set a fixed zoom from 8 to 6400 when using `"percent"`. |
+| `filter` | `"none"` | Choose one of the seven image effects using the names in the file. |
+| `strength` | `"medium"` | Choose `"low"`, `"medium"` or `"high"` for the selected effect. |
 
 The bundled toml-c parser reads the settings. The reader updates simple scalar values
 and verifies the result before saving atomically. It leaves invalid, read-only,

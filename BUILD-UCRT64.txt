@@ -31,6 +31,8 @@ its strength. Select None to clear the effect. Auto-crop Pages, filters
 and zoom apply to the view. The original PDF and printed pages are unchanged.
 
 The active tab's preferences are saved on normal exit to settings.toml
-beside PDF4QT.exe when the directory is writable. The file describes all
-available options. Close the reader before editing it. See README.md for
-the full build and settings guide.
+beside PDF4QT.exe when the directory is writable. The default file in
+Pdf4QtApp/settings.toml describes all 12 options. Close the reader before
+editing it. Full screen begins when the first PDF opens if enabled. F11
+toggles full screen and F12 toggles Contents for PDFs with an outline.
+See README.md for the full build and settings guide.
