@@ -46,6 +46,15 @@
     <mediatype>application/x-ocr-project</mediatype>
   </provides>
   <releases>
+    <release version="1.9.0.0" date="2026-12-31">
+      <description>
+        <ul>
+          <li>Start facing pages with a right-hand cover in the standalone reader.</li>
+          <li>Hide white margins without modifying the PDF or its printed layout.</li>
+          <li>Fit the width or height of the displayed page or spread after cropping and rotation.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.8.0.0" date="2026-12-31">
       <description>
         <ul>
