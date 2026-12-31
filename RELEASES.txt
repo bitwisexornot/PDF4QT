@@ -1,5 +1,10 @@
 CURRENT:
 
+V: 1.8.0.0 31.12.2026
+ - Build the bundled image-processing library statically with SIMD enabled by default.
+ - Filter image enlargement and reduction independently for each axis. Retain ink coverage in scans and opacity in soft masks.
+ - Use the standalone reader by default in MSYS2 UCRT64. The full editor remains available with READER_ONLY=OFF.
+
 V: 1.7.2.0 13.12.2026
  - Issue #443: PdfTool encrypt: documents encrypted by RC4 or AES-128 cannot be opened
  - Issue #440: Blank pages after Ghostscript compression
