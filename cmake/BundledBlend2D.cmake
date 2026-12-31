@@ -2,6 +2,7 @@
 # Scope upstream options to the rasterizer. It builds AsmJit directly into
 # its static library on supported CPUs unless BLEND2D_NO_JIT is enabled.
 function(pdf4qt_add_blend2d)
+    set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
     set(CMAKE_AUTOMOC OFF)
     set(CMAKE_AUTOUIC OFF)
     set(CMAKE_AUTORCC OFF)
@@ -16,6 +17,7 @@ function(pdf4qt_add_blend2d)
     set(ASMJIT_TEST OFF)
     set(ASMJIT_NO_NATVIS ON)
     add_subdirectory(third_party/blend2d EXCLUDE_FROM_ALL)
+    set_property(DIRECTORY third_party/blend2d PROPERTY QT_EXCLUDE_FROM_TRANSLATION ON)
     set_target_properties(blend2d PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
     # Upstream appends -O2 after the toolchain flags. Honor the optimization

@@ -45,8 +45,6 @@ FOLDER = pathlib.Path(__file__).resolve().parent
 REPOSITORY = FOLDER.parent
 
 VCPKG_TEXTS = {
-    'asmjit': 'AsmJit_LICENSE.txt',
-    'blend2d': 'Blend2D_LICENSE.txt',
     'brotli': 'Brotli_LICENSE.txt',
     'bzip2': 'bzip2_LICENSE.txt',
     'clipper2': 'Clipper2_LICENSE.txt',
@@ -72,6 +70,8 @@ VCPKG_TEXTS = {
 
 # Data compiled into Pdf4QtLibCore, their licenses are beside them
 REPOSITORY_TEXTS = {
+    'third_party/asmjit/LICENSE.md': 'AsmJit_LICENSE.txt',
+    'third_party/blend2d/LICENSE.md': 'Blend2D_LICENSE.txt',
     'Pdf4QtLibCore/cmaps/LICENSE.txt': 'Adobe_CMap_LICENSE.txt',
     'Pdf4QtLibCore/liberation-fonts-ttf/LICENSE': 'Liberation_Fonts_LICENSE.txt',
 }
