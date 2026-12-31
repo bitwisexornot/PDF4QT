@@ -1,3 +1,4 @@
+# test_deploy.py | cmake/ucrt64/test_deploy.py | rev 1.10.0
 """PE fixtures and deployment boundary tests; no real Windows runtime required."""
 from __future__ import annotations
 
@@ -259,6 +260,7 @@ class DeploymentTests(unittest.TestCase):
             self.assertIsNone(bundle.testzip())
             self.assertIn("PDF4QT.exe", bundle.namelist())
             self.assertIn("PdfTool.exe", bundle.namelist())
+            self.assertNotIn("settings.toml", bundle.namelist())
             self.assertIn("plugins/platforms/qwindows.dll", bundle.namelist())
         previous = archive.read_bytes()
         (self.output / "Qt6Core.dll").write_bytes(b"corrupted")
@@ -317,6 +319,85 @@ class DeploymentTests(unittest.TestCase):
         self.assertTrue((self.output / "translations/PDF4QT_en.qm").is_file())
         for name in ("libPdf4QtLibApp.dll", "PdfTool.exe", "libssl-3-x64.dll", "ocr", "Qt6Multimedia.dll"):
             self.assertFalse((self.output / name).exists())
+
+    def test_reader_keeps_local_preferences_and_packages_clean_defaults(self):
+        args = self.fixture()
+        prefix, _, _, binaries, data, _, _ = args
+        pe(prefix / "share/qt6/plugins/imageformats/qico.dll")
+        binaries[:] = [pe(data / "PDF4QT.exe", ["Qt6Gui.dll"])]
+        defaults = deploy.READER_TEMPLATE.read_bytes()
+        preferences = b"# local changes\r\n"
+        (data / "settings.toml").write_bytes(preferences)
+        settings = self.output / "settings.toml"
+        with patch.object(deploy, "WINDOWS", False):
+            deploy.deploy(*args, ocr=False, reader_only=True)
+            self.assertEqual(settings.read_bytes(), defaults)
+            evidence = deploy.verify(self.output)
+            self.assertNotIn("settings.toml", evidence["files"])
+            settings.write_bytes(preferences)
+            self.assertEqual(deploy.verify(self.output), evidence)
+            deploy.deploy(*args, ocr=False, reader_only=True)
+            self.assertEqual(settings.read_bytes(), preferences)
+
+        archive = self.root / "reader.zip"
+        for present in (True, False):
+            if not present:
+                settings.unlink()
+            deploy.archive(self.output, archive)
+            with zipfile.ZipFile(archive) as bundle:
+                self.assertEqual(bundle.namelist().count("settings.toml"), 1)
+                self.assertEqual(bundle.read("settings.toml"), defaults)
+            self.assertEqual(settings.exists(), present)
+        (self.output / "plugins/settings.toml").write_bytes(preferences)
+        with self.assertRaisesRegex(deploy.DeployError, "changed after validation"):
+            deploy.verify(self.output)
+
+    def test_reader_settings_error_restores_previous_deployment(self):
+        args = self.fixture()
+        pe(args[0] / "share/qt6/plugins/imageformats/qico.dll")
+        args[3][:] = [pe(args[4] / "PDF4QT.exe", ["Qt6Gui.dll"])]
+        with patch.object(deploy, "WINDOWS", False):
+            deploy.deploy(*args, ocr=False, reader_only=True)
+            settings = self.output / "settings.toml"
+            settings.unlink()
+            settings.mkdir()
+            with self.assertRaisesRegex(deploy.DeployError, "regular settings file"):
+                deploy.deploy(*args, ocr=False, reader_only=True)
+            self.assertTrue(settings.is_dir())
+            self.assertTrue((self.output / "PDF4QT.exe").is_file())
+
+    def test_editor_deployment_preserves_existing_reader_settings(self):
+        args = self.fixture()
+        pe(args[0] / "share/qt6/plugins/imageformats/qico.dll")
+        args[3][:] = [pe(args[4] / "PDF4QT.exe", ["Qt6Gui.dll"])]
+        with patch.object(deploy, "WINDOWS", False):
+            deploy.deploy(*args, ocr=False, reader_only=True)
+            settings = self.output / "settings.toml"
+            preferences = b'layout = "facing"\r\n'
+            settings.write_bytes(preferences)
+            evidence = deploy.verify(self.output)
+
+            editor = self.fixture()
+            with self.assertRaisesRegex(deploy.DeployError, "settings.toml.*BUILD_DIR"):
+                deploy.deploy(*editor, ocr=True)
+            self.assertEqual(settings.read_bytes(), preferences)
+            self.assertEqual(deploy.verify(self.output), evidence)
+
+            # A separate editor build must not inherit the reader's preferences.
+            other = self.root / "editor" / "dist"
+            deploy.deploy(*editor[:-1], output=other, ocr=True)
+            self.assertFalse((other / "settings.toml").exists())
+            self.assertFalse(deploy.verify(other)["reader_only"])
+
+    def test_editor_settings_are_not_exempt_from_verification(self):
+        args = self.fixture()
+        with patch.object(deploy, "WINDOWS", False):
+            deploy.deploy(*args, ocr=False, app_only=True)
+        settings = self.output / "settings.toml"
+        self.assertFalse(settings.exists())
+        settings.touch()
+        with self.assertRaisesRegex(deploy.DeployError, "changed after validation"):
+            deploy.verify(self.output)
 
     def test_reader_windows_probe_without_svg_network_or_windeployqt(self):
         args = self.fixture()

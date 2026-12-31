@@ -1,9 +1,9 @@
-<!-- README.md | README.md | rev 1.9.0 -->
+<!-- README.md | README.md | rev 1.10.0 -->
 [![CI](https://github.com/JakubMelka/PDF4QT/actions/workflows/ci.yml/badge.svg)](https://github.com/JakubMelka/PDF4QT/actions/workflows/ci.yml)
 
 # PDF4QT
 
-**Reader source release 1.9.0** · [MSYS2 UCRT64 build instructions](#msys2-ucrt64) · Windows version `1.9.0.0`
+**Reader source release 1.10.0** · [MSYS2 UCRT64 build instructions](#msys2-ucrt64) · Windows version `1.10.0.0`
 
 **(c) Jakub Melka 2018-2026**
 
@@ -134,7 +134,7 @@ make -f Makefile.msys2 JOBS=4
 make -f Makefile.msys2 install
 ```
 
-The default `READER_ONLY=ON` builds a standalone `PDF4QT.exe`. It opens local PDF files in tabs
+The default `READER_ONLY=ON` builds a standalone `PDF4QT.exe`. A fresh reader starts maximized in single-page mode. **View → Maximize window** switches between normal and maximized windows. It opens local PDF files in tabs
 and supports continuous, single-page and facing-page layouts, rotation, zoom, full screen,
 document outlines, internal links, text selection, search and printing. Annotations and forms
 are displayed read-only. The reader does not save changes, launch external links, run document
@@ -162,26 +162,79 @@ option to see the full margins again. The file and printed pages stay unchanged.
 **Fit width** (Ctrl+2), **Fit height** (Ctrl+3) and **Fit page** (Ctrl+0) use the displayed
 dimensions as soon as the margins are known. In facing mode they fit the whole spread.
 
+For sticky notes on rotated pages, the crop calculation reserves the displayed annotation
+footprint. If an icon has no reliable bounds, the reader keeps the original page size.
+
+#### Filters and settings
+
+Choose one filter under **View → Filters**, immediately below **Auto-crop Pages**. Use
+**Strength** to select Low, Medium or High. Medium is the initial strength. Select
+**None** to restore the original raster images. Each tab keeps its own selection.
+
+| Filter | Effect |
+| --- | --- |
+| Box | Smooths neighboring pixels uniformly. |
+| Fast guided | Smooths color planes using each plane as its guide. |
+| Fast bilateral | Smooths areas of similar color while retaining edges. |
+| Permutohedral bilateral | Uses a sparse lattice for edge-aware smoothing. |
+| Propagated | Smooths along paths between neighboring pixels. |
+| Contrast adaptive sharpening | Increases local contrast around soft edges. |
+| Domain transform sharpening | Boosts fine detail while retaining color differences. |
+
+The reader filters decoded image pixels before zoom resampling. It leaves text, vector
+paths, stencil masks, printing and margin detection alone. Temporary page previews
+show the original while the reader prepares the full page. Each view uses a 128 MiB
+cache. The reader filters scans in the background and keeps the filtered source
+when it fits. For larger scans it can keep just the result at the current zoom.
+If neither fits, the reader shows the original so scrolling stays responsive.
+Zooming out can make the filtered result fit again.
+The [filter sources and notices](third_party/image-filter/THIRD_PARTY_NOTICES.md)
+are bundled with the project.
+
+The reader uses [settings.toml](Pdf4QtApp/settings.toml) beside the executable. Edit
+it while the reader is closed. Each setting has a comment explaining its effect and
+valid values. New tabs use the saved preferences. On normal exit, the reader saves
+the window and active tab settings. Closing the last tab retains its choices.
+The file contains no document names, search terms or reading history.
+
+| Setting | Default | Reader behavior |
+| --- | --- | --- |
+| `maximized` | `true` | Start maximized. Use **View → Maximize window** to change this. |
+| `full_screen` | `false` | Enter full screen when the first PDF opens. F11 toggles it. Esc exits. |
+| `show_contents` | `false` | Show the Contents pane when the PDF has an outline. F12 toggles it. |
+| `layout` | `"single"` | Choose `"single"`, `"continuous"` or `"facing"`. |
+| `first_page_on_right` | `false` | In facing mode, show the first page as a right-hand cover when enabled. |
+| `auto_crop_pages` | `false` | Hide white margins on screen. |
+| `rotation_degrees` | `0` | Add 0, 90, 180 or 270 degrees clockwise to the document's rotation. |
+| `select_text` | `false` | Start in text selection mode when enabled. |
+| `zoom` | `"width"` | Choose `"width"`, `"height"`, `"page"` or `"percent"`. |
+| `zoom_percent` | `100` | Set a fixed zoom from 8 to 6400 when using `"percent"`. |
+| `filter` | `"none"` | Choose one of the seven image effects using the names in the file. |
+| `strength` | `"medium"` | Choose `"low"`, `"medium"` or `"high"` for the selected effect. |
+
+The bundled toml-c parser reads the settings. The reader updates simple scalar values
+and verifies the result before saving atomically. It leaves invalid, read-only,
+unsupported or externally changed settings files untouched. Delete the file while the
+reader is closed to restore the defaults. A fresh copy is written on normal exit
+if the executable directory is writable.
+
 To switch an existing tree to the reader, rerun the build commands above. Use
 `make -f Makefile.msys2 deploy` for a clean portable runtime in `build/ucrt64/dist`.
 An existing install directory can retain DLLs from an older build. Use a separate `PREFIX`
 for a clean installation, or use `BUILD_DIR=build/ucrt64-reader` on every command to keep
-the two builds separate.
+the two builds separate. The editor deployment stops if its destination already
+contains a reader's `settings.toml`. Use `BUILD_DIR=build/ucrt64-editor` to preserve
+the existing reader and its preferences.
 
 `packages` installs the listed MSYS tools and UCRT64 packages with pacman, including GCC,
 Qt6, Clipper2, image codecs, color management libraries and OpenSSL. The list covers direct
 dependencies. Pacman can also install dependencies of those packages.
-The `deps` target builds static Blend2D. The makefile contains the revisions and SHA-512
-checksums for Blend2D and optional AsmJit. MSYS2 does not require vcpkg, its overlay files
-or an awk command to find these values. Run `make -f Makefile.msys2 test-makefile` to
-check the dependency recipes offline and compare the pins with the overlays when available.
-
-The build looks for `distfiles/blend2d-<revision>.tar.gz` and, with `JIT=ON`,
-`distfiles/asmjit-<revision>.tar.gz`. Set `DISTFILES_DIR` to use another archive directory.
-Missing archives are downloaded from GitHub. The build checks every archive before extraction
-and stops on a checksum mismatch. It keeps extracted sources and build products in
-`build/ucrt64/deps`. If the required packages are installed, you can also supply existing
-source directories with `BLEND2D_SOURCE` and, for JIT builds, `ASMJIT_SOURCE`.
+The `deps` target is an alias for checking the source tree and installing packages.
+The regular build uses CMake 3.30 or newer and compiles the [bundled Blend2D 0.22.0
+and AsmJit 1.26.0 sources](third_party/blend2d.md) into a static rasterizer.
+There is no separate rasterizer installation or dependency archive download. No
+vcpkg overlay is needed for the reader. AsmJit is enabled by default on supported
+CPUs. Set `JIT=OFF` or pass `-DBLEND2D_NO_JIT=ON` to CMake to use portable pipelines.
 
 The reader and editor compile the bundled `image-processing` sources into the static
 `Pdf4QtImageProcessing` library and link it into `Pdf4QtLibCore`. This requires no extra
@@ -202,8 +255,7 @@ Raster filtering remains enabled even for older settings that requested nearest 
 
 The makefile selects native UCRT64 GCC and CMake. GNU Make runs the generated MSYS Makefiles for
 the project and Qt tools. Release builds use `-O3 -fomit-frame-pointer` for C and C++, including
-Blend2D. The repository pins Blend2D 0.21.2. The synchronous overlay rendering workaround applies
-only to builds using Blend2D 0.22.1.
+Blend2D and the bundled C parser.
 
 `JOBS` defaults to 2. Set `BUILD_DIR` to change the build directory and `PREFIX` to change the
 install prefix, which defaults to `build/ucrt64/install`. Run `build/ucrt64/bin/PDF4QT.exe` in
@@ -228,7 +280,7 @@ make -f Makefile.msys2 READER_ONLY=OFF JOBS=4
 | `SPEECH=ON` | Adds `qt6-speech` and `qt6-multimedia` for Read Aloud, speech settings and Create Audio Book. Includes the speech and multimedia runtime plugins. |
 | `MCP=ON` | Enables the MCP server, the AI page and its commands. Uses the Qt Network module already required by the application. |
 | `EXTRAS=ON` | Builds and packages `PdfTool.exe` alongside the app and enables the gallery, JBIG2 viewer and generators as separate build targets. |
-| `JIT=ON` | Embeds AsmJit in Blend2D to accelerate rendering. |
+| `JIT=OFF` | Disables the default embedded AsmJit renderer. |
 | `PRINTER_PROPERTIES=ON` | Enables the Windows driver settings dialog if Qt's private PrintSupport headers are available. |
 | `make -f Makefile.msys2 test JOBS=4` | Runs the reader tests by default. Add `READER_ONLY=OFF` for the full suite and its PdfTool and gallery dependencies. |
 
@@ -266,7 +318,7 @@ Extract the whole ZIP together. The makefile's `install` target includes this ru
 #### Cross-compiling from Linux
 
 Install a UCRT-targeting `x86_64-w64-mingw32` GCC toolchain including `windres`. Extract the Windows dependency
-packages into a common prefix and install the UCRT64 build of Blend2D there. Use the same Qt version for the
+packages into a common prefix. Blend2D builds as part of PDF4QT. Use the same Qt version for the
 host tools (including Linguist Tools) and the target libraries. Configure a fresh build tree with the paths
 to the target prefix and the host Qt installation.
 
@@ -325,7 +377,7 @@ target collects the Windows plugins and audits PE imports using the extracted ta
     To uninstall, run `sudo xargs rm < ./build/install_manifest.txt`.
 
 ### Using Qt Creator (both Windows/Linux)
-1. Download Qt 6.9 or higher, and VCPKG package manager (https://vcpkg.io/en/index.html)
+1. Install CMake 3.30 or newer. Download Qt 6.9 or higher and the VCPKG package manager (https://vcpkg.io/en/index.html)
 2. Open Qt Creator and configure the project
 3. Build
  

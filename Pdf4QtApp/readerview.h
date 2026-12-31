@@ -1,4 +1,4 @@
-// readerview.h | Pdf4QtApp/readerview.h | rev 1.9.0
+// readerview.h | Pdf4QtApp/readerview.h | rev 1.10.0
 #ifndef PDF4QT_READERVIEW_H
 #define PDF4QT_READERVIEW_H
 
@@ -62,6 +62,7 @@ private:
     QTimer m_cropTimer;
     QFutureWatcher<QRectF> m_cropWatcher;
     PDFInteger m_pendingCrop = -1;
+    int m_cropDpiX = 0;
     QMap<PDFInteger, QRectF> m_cropBoxes;
     PDFDocumentPointer m_document;
     QString m_fileName;

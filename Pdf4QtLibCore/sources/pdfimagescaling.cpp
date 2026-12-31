@@ -1,4 +1,4 @@
-// pdfimagescaling.cpp | Pdf4QtLibCore/sources/pdfimagescaling.cpp | rev 1.8.0
+// pdfimagescaling.cpp | Pdf4QtLibCore/sources/pdfimagescaling.cpp | rev 1.10.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -757,8 +757,7 @@ QImage PDFScaledImageCache::getScaledImage(const QImage& image, QSize targetSize
     QImage scaledImage = PDFImageScaling::scaleDown(image, targetSize, imageType);
     // A zoomed page can contain several large pictures. Bound their combined
     // cache cost while retaining the existing pass-based eviction policy.
-    constexpr qint64 maxCacheBytes = 128 * 1024 * 1024;
-    if (scaledImage.isNull() || scaledImage.sizeInBytes() > maxCacheBytes - m_memoryConsumptionEstimate)
+    if (scaledImage.isNull() || scaledImage.sizeInBytes() > MAX_CACHE_BYTES - m_memoryConsumptionEstimate - m_pendingBytes)
     {
         return scaledImage;
     }
@@ -776,6 +775,7 @@ QImage PDFScaledImageCache::getScaledImage(const QImage& image, QSize targetSize
 
 void PDFScaledImageCache::clear()
 {
+    cancelFilter();
     m_entries.clear();
     m_memoryConsumptionEstimate = 0;
 }

@@ -1,4 +1,4 @@
-# CMakeLists.txt | CMakeLists.txt | rev 1.9.0
+# CMakeLists.txt | CMakeLists.txt | rev 1.10.0
 # MIT License
 #
 # Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -21,12 +21,12 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.30)
 
-set(PDF4QT_VERSION 1.9.0.0)
+set(PDF4QT_VERSION 1.10.0.0)
 message(STATUS "Build type - CMAKE_BUILD_TYPE: ${CMAKE_BUILD_TYPE}")
 
-project(PDF4QT VERSION ${PDF4QT_VERSION} LANGUAGES CXX)
+project(PDF4QT VERSION ${PDF4QT_VERSION} LANGUAGES C CXX)
 
 message("VCPKG Enabled: " ${VCPKG_TOOLCHAIN})
 
@@ -126,7 +126,7 @@ find_package(JPEG REQUIRED)
 if(NOT PDF4QT_READER_ONLY)
     find_package(PNG REQUIRED)
 endif()
-find_package(blend2d CONFIG REQUIRED)
+include(cmake/BundledBlend2D.cmake)
 find_package(Clipper2 CONFIG REQUIRED)
 
 if(PDF4QT_ENABLE_OCR)
@@ -439,6 +439,10 @@ cmake_path(RELATIVE_PATH PDF4QT_INSTALL_LICENSES_DIR
 configure_file(config.h.cmake config.h)
 
 add_subdirectory(third_party/image-processing)
+add_subdirectory(third_party/image-filter)
+if(PDF4QT_READER_ONLY)
+    add_subdirectory(third_party/toml-c)
+endif()
 add_subdirectory(Pdf4QtLibCore)
 
 # License texts of the third-party libraries, fonts and data, which the packages carry. They are

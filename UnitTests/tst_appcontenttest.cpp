@@ -1,3 +1,4 @@
+// tst_appcontenttest.cpp | UnitTests/tst_appcontenttest.cpp | rev 1.10.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -3099,8 +3100,8 @@ void AppContentTest::whatsNewVersionHistory()
     ContentFixture fixture;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     // The running version is one of the newest releases, so it does not add a row to the collapsed history
-    fixture.setUpdateValues(true, now - 3600000, now - 3600000, QStringLiteral("1.7.2.0"), QString());
-    fixture.checker()->setRunningVersion(QVersionNumber({ 1, 7, 2, 0 }));
+    fixture.setUpdateValues(true, now - 3600000, now - 3600000, QStringLiteral("1.10.0.0"), QString());
+    fixture.checker()->setRunningVersion(QVersionNumber({ 1, 10, 0, 0 }));
 
     fixture.navigate(QStringLiteral("/whats-new"));
     pdf::PDFAppWhatsNewPage* page = fixture.page<pdf::PDFAppWhatsNewPage>();
@@ -3114,7 +3115,7 @@ void AppContentTest::whatsNewVersionHistory()
     pdf::PDFVersionRow* currentRow = nullptr;
     for (pdf::PDFVersionRow* row : history->getRows())
     {
-        if (history->getRowVersion(row) == QVersionNumber({ 1, 7, 2, 0 }))
+        if (history->getRowVersion(row) == QVersionNumber({ 1, 10, 0, 0 }))
         {
             currentRow = row;
         }
@@ -3127,8 +3128,8 @@ void AppContentTest::whatsNewVersionHistory()
     QVERIFY(currentRow);
     QVERIFY(currentRow->isCurrent());
     QVERIFY(currentRow->isSelected());
-    QCOMPARE(currentRow->getVersion(), QStringLiteral("v1.7.2"));
-    QCOMPARE(currentRow->getDate(), QStringLiteral("Dec 13, 2026"));
+    QCOMPARE(currentRow->getVersion(), QStringLiteral("v1.10.0"));
+    QCOMPARE(currentRow->getDate(), QStringLiteral("Dec 31, 2026"));
 
     // View all / Show less
     history->getViewAllLink()->click();

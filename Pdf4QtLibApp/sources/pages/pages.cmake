@@ -1,3 +1,4 @@
+# pages.cmake | Pdf4QtLibApp/sources/pages/pages.cmake | rev 1.10.0
 # MIT License
 #
 # Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -107,7 +108,7 @@ list(APPEND PDF4QT_LIBAPP_PAGES_SOURCES
 # include directories (Pdf4QtLibApp does not link them). The system folders are left
 # out: GCC finds them by itself, an explicit /usr/include breaks #include_next.
 set(PDF4QT_LIBAPP_THIRD_PARTY_INCLUDES)
-foreach(PDF4QT_LIBAPP_THIRD_PARTY_TARGET OpenSSL::Crypto ZLIB::ZLIB Freetype::Freetype openjp2 JPEG::JPEG PNG::PNG lcms2::lcms2 blend2d::blend2d Clipper2::Clipper2 TBB::tbb)
+foreach(PDF4QT_LIBAPP_THIRD_PARTY_TARGET OpenSSL::Crypto ZLIB::ZLIB Freetype::Freetype openjp2 JPEG::JPEG PNG::PNG lcms2::lcms2 blend2d::blend2d asmjit::asmjit Clipper2::Clipper2 TBB::tbb)
     list(APPEND PDF4QT_LIBAPP_THIRD_PARTY_INCLUDES
          "$<$<TARGET_EXISTS:${PDF4QT_LIBAPP_THIRD_PARTY_TARGET}>:$<FILTER:$<TARGET_PROPERTY:${PDF4QT_LIBAPP_THIRD_PARTY_TARGET},INTERFACE_INCLUDE_DIRECTORIES>,EXCLUDE,^/usr(/local)?/include/?$>>")
 endforeach()
@@ -115,4 +116,7 @@ set_source_files_properties(sources/pages/pdfappthirdparty.cpp PROPERTIES INCLUD
 if(LINUX_GCC)
     # Only the GCC builds link oneTBB (Pdf4QtLibCore)
     set_source_files_properties(sources/pages/pdfappthirdparty.cpp PROPERTIES COMPILE_DEFINITIONS PDF4QT_APP_LINKS_TBB)
+endif()
+if(TARGET asmjit::asmjit)
+    set_property(SOURCE sources/pages/pdfappthirdparty.cpp APPEND PROPERTY COMPILE_DEFINITIONS PDF4QT_APP_LINKS_ASMJIT)
 endif()

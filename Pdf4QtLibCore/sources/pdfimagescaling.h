@@ -1,4 +1,4 @@
-// pdfimagescaling.h | Pdf4QtLibCore/sources/pdfimagescaling.h | rev 1.8.0
+// pdfimagescaling.h | Pdf4QtLibCore/sources/pdfimagescaling.h | rev 1.10.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -25,13 +25,15 @@
 #define PDFIMAGESCALING_H
 
 #include "pdfglobal.h"
+#include "pdfimagefilter.h"
 
 #include <QImage>
 #include <QSize>
 #include <QTransform>
 
+#include <functional>
 #include <map>
-#include <tuple>
+#include <memory>
 
 namespace pdf
 {
@@ -155,7 +157,20 @@ public:
 class PDF4QTLIBCORESHARED_EXPORT PDFScaledImageCache
 {
 public:
-    explicit PDFScaledImageCache() = default;
+    PDFScaledImageCache();
+    ~PDFScaledImageCache();
+
+    /// Allow one outstanding source filter per view. Completion runs on the
+    /// calling thread, while the context and cache both exist. Without a
+    /// callback all filtering is synchronous.
+    void setFilterUpdateCallback(QObject* context, std::function<void()> update);
+
+    /// Filter the original before resizing. While a job is pending, display
+    /// the unchanged image. The callback requests a new pass when ready.
+    /// If the source cannot fit the cache, retain its rasterSize variant instead.
+    /// A view displays the original when neither fits or no drawing pass is active.
+    QImage getFilteredImage(const QImage& image, PDFImageFilter filter, QSize rasterSize = {});
+
 
     // The cache holds the images of a single drawing target, it is never copied
     PDFScaledImageCache(const PDFScaledImageCache&) = delete;
@@ -229,10 +244,10 @@ private:
         int width = 0;
         int height = 0;
 
-        bool operator<(const Key& other) const
-        {
-            return std::tie(imageCacheKey, width, height) < std::tie(other.imageCacheKey, other.width, other.height);
-        }
+        // Filtered originals use zero dimensions. Resized images are keyed
+        // by the cacheKey of their (possibly filtered) input at each zoom.
+        PDFImageFilter filter;
+        auto operator<=>(const Key&) const = default;
     };
 
     struct Entry
@@ -242,6 +257,12 @@ private:
         qint64 memoryConsumption = 0;
     };
 
+    void cancelFilter();
+
+    static constexpr qint64 MAX_CACHE_BYTES = 128 * 1024 * 1024;
+    qint64 m_pendingBytes = 0;
+    struct FilterState;
+    std::unique_ptr<FilterState> m_filterState;
     std::map<Key, Entry> m_entries;
     quint64 m_currentPassId = 0;
     int m_passDepth = 0;

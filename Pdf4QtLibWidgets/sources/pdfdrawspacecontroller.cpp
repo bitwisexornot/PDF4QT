@@ -1,4 +1,4 @@
-// pdfdrawspacecontroller.cpp | Pdf4QtLibWidgets/sources/pdfdrawspacecontroller.cpp | rev 1.9.0
+// pdfdrawspacecontroller.cpp | Pdf4QtLibWidgets/sources/pdfdrawspacecontroller.cpp | rev 1.10.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -574,6 +574,7 @@ PDFDrawWidgetProxy::PDFDrawWidgetProxy(QObject* parent) :
     m_cacheClearTimer(new QTimer(this)),
     m_rendererEngine(RendererEngine::Blend2D_MultiThread)
 {
+    m_scaledImageCache.setFilterUpdateCallback(this, [this]() { Q_EMIT pageImageChanged(true, {}); });
     m_controller = new PDFDrawSpaceController(this);
     connect(m_controller, &PDFDrawSpaceController::drawSpaceChanged, this, &PDFDrawWidgetProxy::update);
     connect(m_compiler, &PDFAsynchronousPageCompiler::renderingError, this, &PDFDrawWidgetProxy::renderingError);
@@ -921,8 +922,8 @@ QTransform PDFDrawWidgetProxy::pageViewMatrix(const PDFPage* page, PDFInteger in
 void PDFDrawWidgetProxy::draw(QPainter* painter, QRect rect)
 {
     // Jakub Melka: the whole repaint is a single drawing pass of the cache of the
-    // downscaled images. The pass must wrap this function and not drawPages - the
-    // magnifier tool draws the pages a second time, at a different zoom, from
+    // downscaled images. Keep this outer pass across both calls to drawPages.
+    // The magnifier tool draws the pages a second time, at a different zoom, from
     // drawPostRendering below, and the images downscaled for both of the zooms
     // must survive the same frame.
     PDFScaledImageCache::DrawingPassGuard scaledImageCacheGuard(&m_scaledImageCache);
@@ -1191,6 +1192,10 @@ void PDFDrawWidgetProxy::drawShadowTile(QPainter* painter, const QImage& tile, c
 
 void PDFDrawWidgetProxy::drawPages(QPainter* painter, QRect rect, PDFRenderer::Features features)
 {
+    // A screenshot can call drawPages directly. During a regular repaint
+    // this guard nests in draw() without advancing the cache pass.
+    PDFScaledImageCache::DrawingPassGuard scaledImageCacheGuard(&m_scaledImageCache);
+
     // The canvas of the application (setViewColors), or the gray of a view without it
     QColor backgroundColor = m_viewColors.has_value() ? m_viewColors->canvas : PDFViewColors::getDefaultColors().canvas;
 
@@ -1241,7 +1246,8 @@ void PDFDrawWidgetProxy::drawPages(QPainter* painter, QRect rect, PDFRenderer::F
 
                 // The PDF crop box is unchanged. Clip all paint passes, including
                 // previews and annotation overlays, to the smaller displayed page.
-                const bool clipped = m_controller->hasPageViewBoxes();
+                const bool clipped = m_controller->hasPageViewBoxes() &&
+                                     getPageViewBox(item.pageIndex) != page->getMediaBox();
                 if (clipped)
                 {
                     painter->save();
@@ -1252,7 +1258,7 @@ void PDFDrawWidgetProxy::drawPages(QPainter* painter, QRect rect, PDFRenderer::F
 
                 if (isCompiledPageValid)
                 {
-                    compiledPage->draw(painter, page->getCropBox(), matrix, features, groupInfo.transparency, &m_scaledImageCache);
+                    compiledPage->draw(painter, page->getCropBox(), matrix, features, groupInfo.transparency, &m_scaledImageCache, m_imageFilter);
                 }
 
                 else if (const auto preview = m_compiler->getPreview(item.pageIndex))
@@ -2020,6 +2026,16 @@ void PDFDrawWidgetProxy::goToPageAndEnsureVisible(PDFInteger pageIndex, QRectF e
 QRectF PDFDrawWidgetProxy::getPageViewBox(PDFInteger pageIndex) const
 {
     return m_controller->getPageViewBox(pageIndex);
+}
+
+void PDFDrawWidgetProxy::setImageFilter(PDFImageFilter filter)
+{
+    if (filter == m_imageFilter)
+        return;
+
+    m_imageFilter = filter;
+    m_scaledImageCache.clear();
+    Q_EMIT pageImageChanged(true, {});
 }
 
 void PDFDrawWidgetProxy::setPageViewBoxes(const QMap<PDFInteger, QRectF>& boxes)

@@ -1,4 +1,4 @@
-// readermain.cpp | Pdf4QtApp/readermain.cpp | rev 1.7.2
+// readermain.cpp | Pdf4QtApp/readermain.cpp | rev 1.10.0
 #include "readerwindow.h"
 
 #include "config.h"
@@ -50,12 +50,19 @@ int main(int argc, char* argv[])
     parser.process(app);
     int result;
     {
-        pdf::ReaderWindow window;
-        window.show();
+        const pdf::ReaderSettingsFile preferences(
+            QDir(app.applicationDirPath()).absoluteFilePath(QStringLiteral("settings.toml")));
+        pdf::ReaderWindow window(nullptr, preferences.settings());
+        if (preferences.settings().maximized)
+            window.showMaximized();
+        else
+            window.show();
         const auto files = parser.positionalArguments();
         for (const auto& file : files)
             window.openFile(file);
         result = app.exec();
+        if (!preferences.save(window.settings()))
+            qWarning("Reader settings could not be updated. Leaving settings.toml unchanged.");
     }
     pdf::PDFDeferredDeletion::flush();
     return result;

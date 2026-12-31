@@ -1,4 +1,4 @@
-// pdfblpainter.cpp | Pdf4QtLibCore/sources/pdfblpainter.cpp | rev 1.8.0
+// pdfblpainter.cpp | Pdf4QtLibCore/sources/pdfblpainter.cpp | rev 1.10.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -31,474 +31,7 @@
 
 #include <utility>
 
-#if __has_include(<blend2d/blend2d.h>)
-  #include <blend2d/blend2d.h>
-#else
-  #include <blend2d.h>
-#endif
-
-// Compatibility layer between blend2d's snake_case API (>= 0.20) and the
-// older camelCase API (< 0.20). Each wrapper below detects, at compile time,
-// which spelling the installed blend2d headers actually provide and forwards
-// to it, so the call sites in this file can always use the snake_case name
-// regardless of which blend2d version is installed.
-namespace blcompat
-{
-
-#if BL_VERSION >= BL_MAKE_VERSION(0, 22, 0)
-constexpr auto readOnly = BL_DATA_ACCESS_MODE_RO;
-constexpr auto readWrite = BL_DATA_ACCESS_MODE_RW;
-#else
-constexpr auto readOnly = BL_DATA_ACCESS_READ;
-constexpr auto readWrite = BL_DATA_ACCESS_RW;
-#endif
-
-template <typename T>
-auto arrayView(const T& array)
-{
-    if constexpr (requires { array.span(); })
-    {
-        return array.span();
-    }
-    else
-    {
-        return array.view();
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) assign_stops(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.assign_stops(args...); })
-    {
-        return obj.assign_stops(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.assignStops(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) blit_image(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.blit_image(args...); })
-    {
-        return obj.blit_image(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.blitImage(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) clear_all(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.clear_all(args...); })
-    {
-        return obj.clear_all(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.clearAll(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) clip_to_rect(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.clip_to_rect(args...); })
-    {
-        return obj.clip_to_rect(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.clipToRect(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) create_from_data(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.create_from_data(args...); })
-    {
-        return obj.create_from_data(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.createFromData(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) cubic_to(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.cubic_to(args...); })
-    {
-        return obj.cubic_to(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.cubicTo(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) fill_ellipse(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.fill_ellipse(args...); })
-    {
-        return obj.fill_ellipse(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.fillEllipse(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) fill_rect(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.fill_rect(args...); })
-    {
-        return obj.fill_rect(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.fillRect(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) fill_rect_array(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.fill_rect_array(args...); })
-    {
-        return obj.fill_rect_array(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.fillRectArray(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) fill_path(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.fill_path(args...); })
-    {
-        return obj.fill_path(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.fillPath(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) line_to(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.line_to(args...); })
-    {
-        return obj.line_to(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.lineTo(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) move_to(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.move_to(args...); })
-    {
-        return obj.move_to(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.moveTo(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) reset_transform(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.reset_transform(args...); })
-    {
-        return obj.reset_transform(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.resetTransform(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) restore_clipping(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.restore_clipping(args...); })
-    {
-        return obj.restore_clipping(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.restoreClipping(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_comp_op(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_comp_op(args...); })
-    {
-        return obj.set_comp_op(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setCompOp(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_fill_alpha(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_fill_alpha(args...); })
-    {
-        return obj.set_fill_alpha(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setFillAlpha(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_fill_rule(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_fill_rule(args...); })
-    {
-        return obj.set_fill_rule(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setFillRule(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_fill_style(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_fill_style(args...); })
-    {
-        return obj.set_fill_style(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setFillStyle(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_global_alpha(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_global_alpha(args...); })
-    {
-        return obj.set_global_alpha(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setGlobalAlpha(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_hint(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_hint(args...); })
-    {
-        return obj.set_hint(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setHint(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_stroke_alpha(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_stroke_alpha(args...); })
-    {
-        return obj.set_stroke_alpha(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setStrokeAlpha(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_stroke_caps(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_stroke_caps(args...); })
-    {
-        return obj.set_stroke_caps(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setStrokeCaps(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_stroke_join(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_stroke_join(args...); })
-    {
-        return obj.set_stroke_join(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setStrokeJoin(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_stroke_miter_limit(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_stroke_miter_limit(args...); })
-    {
-        return obj.set_stroke_miter_limit(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setStrokeMiterLimit(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_stroke_style(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_stroke_style(args...); })
-    {
-        return obj.set_stroke_style(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setStrokeStyle(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_stroke_width(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_stroke_width(args...); })
-    {
-        return obj.set_stroke_width(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setStrokeWidth(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) set_transform(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.set_transform(args...); })
-    {
-        return obj.set_transform(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.setTransform(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) stroke_line(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.stroke_line(args...); })
-    {
-        return obj.stroke_line(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.strokeLine(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) stroke_path(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.stroke_path(args...); })
-    {
-        return obj.stroke_path(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.strokePath(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) stroke_rect_array(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.stroke_rect_array(args...); })
-    {
-        return obj.stroke_rect_array(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.strokeRectArray(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T, typename... Args>
-decltype(auto) user_transform(T& obj, Args&&... args)
-{
-    if constexpr (requires { obj.user_transform(args...); })
-    {
-        return obj.user_transform(std::forward<Args>(args)...);
-    }
-    else
-    {
-        return obj.userTransform(std::forward<Args>(args)...);
-    }
-}
-
-template <typename T>
-decltype(auto) thread_count(T& obj)
-{
-    if constexpr (requires { obj.thread_count; })
-    {
-        return (obj.thread_count);
-    }
-    else
-    {
-        return (obj.threadCount);
-    }
-}
-
-// The focal radius of a radial gradient (two-point conical gradient) exists since
-// blend2d 0.20, older versions have the focal point only (focal radius 0).
-template <typename T>
-void set_focal_radius(T& values, double focalRadius)
-{
-    if constexpr (requires { values.r1; })
-    {
-        values.r1 = focalRadius;
-    }
-    else
-    {
-        Q_UNUSED(values);
-        Q_UNUSED(focalRadius);
-    }
-}
-
-}   // namespace blcompat
+#include <blend2d/blend2d.h>
 
 namespace pdf
 {
@@ -596,6 +129,7 @@ private:
     void updateClipping(std::optional<QRegion> clipRegion,
                         std::optional<QPainterPath> clipPath,
                         Qt::ClipOperation clipOperation);
+    void applyNativeClip();
 
     bool isStrokeActive() const { return m_currentPen.style() != Qt::NoPen; }
     bool isFillActive() const { return m_currentBrush.style() != Qt::NoBrush; }
@@ -723,26 +257,21 @@ bool PDFBLPaintEngine::begin(QPaintDevice*)
 
     BLContextCreateInfo info{};
 
-    // Blend2D 0.22.1 can crash in WorkerProc::process_work_data when
-    // rasterizing paths in search and annotation overlays. FALLBACK_TO_SYNC
-    // only covers failure to acquire workers. Use immediate rasterization
-    // on this version, leaving page and thumbnail workers independent.
-    constexpr bool allowDeferredRaster = BL_VERSION != BL_MAKE_VERSION(0, 22, 1);
-    if (m_isMultithreaded && allowDeferredRaster)
+    if (m_isMultithreaded)
     {
         info.flags = BL_CONTEXT_CREATE_FLAG_FALLBACK_TO_SYNC;
-        blcompat::thread_count(info) = qMax(1, QThread::idealThreadCount());
+        info.thread_count = qMax(1, QThread::idealThreadCount());
     }
 
-    if (blcompat::create_from_data(*m_blOffscreenBuffer, m_qtOffscreenBuffer.width(), m_qtOffscreenBuffer.height(),
-                                   BL_FORMAT_PRGB32, pixels, m_qtOffscreenBuffer.bytesPerLine(), blcompat::readWrite) == BL_SUCCESS &&
+    if (m_blOffscreenBuffer->create_from_data_mut(m_qtOffscreenBuffer.width(), m_qtOffscreenBuffer.height(),
+                                                 BL_FORMAT_PRGB32, pixels, m_qtOffscreenBuffer.bytesPerLine()) == BL_SUCCESS &&
         m_blContext->begin(m_blOffscreenBuffer.value(), info) == BL_SUCCESS &&
-        blcompat::clear_all(*m_blContext) == BL_SUCCESS)
+        m_blContext->clear_all() == BL_SUCCESS)
     {
-        blcompat::set_hint(*m_blContext, BL_CONTEXT_HINT_RENDERING_QUALITY, BL_RENDERING_QUALITY_MAX_VALUE);
+        m_blContext->set_rendering_quality(BL_RENDERING_QUALITY_ANTIALIAS);
         // Blend2D samples image patterns independently of Qt's SmoothPixmapTransform.
         // Keep fractional placement and any remaining transform filtered.
-        blcompat::set_hint(*m_blContext, BL_CONTEXT_HINT_PATTERN_QUALITY, BL_PATTERN_QUALITY_BILINEAR);
+        m_blContext->set_pattern_quality(BL_PATTERN_QUALITY_BILINEAR);
 
         // Jakub Melka: the device pixel ratio is deliberately not applied here. The paint
         // device reports it to the painter (see PDFBLPaintDevice::metric), so the painter
@@ -791,18 +320,18 @@ void PDFBLPaintEngine::updateState(const QPaintEngineState& updatedState)
 
     if (updatedState.state().testFlag(QPaintEngine::DirtyCompositionMode))
     {
-        blcompat::set_comp_op(*m_blContext, getBLCompOp(updatedState.compositionMode()));
+        m_blContext->set_comp_op(getBLCompOp(updatedState.compositionMode()));
     }
 
     if (updatedState.state().testFlag(QPaintEngine::DirtyOpacity))
     {
-        blcompat::set_global_alpha(*m_blContext, updatedState.opacity());
+        m_blContext->set_global_alpha(updatedState.opacity());
     }
 
     if (updatedState.state().testFlag(QPaintEngine::DirtyTransform))
     {
         m_currentTransform = updatedState.transform();
-        blcompat::set_transform(*m_blContext, getBLMatrix(updatedState.transform()));
+        m_blContext->set_transform(getBLMatrix(updatedState.transform()));
     }
 
     if (updatedState.state().testFlag(QPaintEngine::DirtyClipEnabled))
@@ -831,6 +360,11 @@ void PDFBLPaintEngine::updateState(const QPaintEngineState& updatedState)
         }
 
         updateClipping(std::move(clipRegion), std::move(clipPath), updatedState.clipOperation());
+    }
+
+    if (updatedState.state().testAnyFlags(QPaintEngine::DirtyClipEnabled | QPaintEngine::DirtyClipPath | QPaintEngine::DirtyClipRegion))
+    {
+        applyNativeClip();
     }
 }
 
@@ -871,7 +405,7 @@ void PDFBLPaintEngine::drawRects(const QRect* rects, int rectCount)
 
     if (isFillActive())
     {
-        blcompat::fill_rect_array(*m_blContext, blcompat::arrayView(blRects));
+        m_blContext->fill_rect_array(blRects.span());
     }
 
     if (isStrokeActive())
@@ -887,7 +421,7 @@ void PDFBLPaintEngine::drawRects(const QRect* rects, int rectCount)
         }
         else
         {
-            blcompat::stroke_rect_array(*m_blContext, blcompat::arrayView(blRects));
+            m_blContext->stroke_rect_array(blRects.span());
         }
     }
 }
@@ -929,7 +463,7 @@ void PDFBLPaintEngine::drawRects(const QRectF* rects, int rectCount)
 
     if (isFillActive())
     {
-        blcompat::fill_rect_array(*m_blContext, blcompat::arrayView(blRects));
+        m_blContext->fill_rect_array(blRects.span());
     }
 
     if (isStrokeActive())
@@ -945,7 +479,7 @@ void PDFBLPaintEngine::drawRects(const QRectF* rects, int rectCount)
         }
         else
         {
-            blcompat::stroke_rect_array(*m_blContext, blcompat::arrayView(blRects));
+            m_blContext->stroke_rect_array(blRects.span());
         }
     }
 }
@@ -1005,7 +539,7 @@ void PDFBLPaintEngine::drawLines(const QLine* lines, int lineCount)
         }
         else
         {
-            blcompat::stroke_line(*m_blContext, line.x1(), line.y1(), line.x2(), line.y2());
+            m_blContext->stroke_line(line.x1(), line.y1(), line.x2(), line.y2());
         }
     }
 }
@@ -1064,7 +598,7 @@ void PDFBLPaintEngine::drawLines(const QLineF* lines, int lineCount)
         }
         else
         {
-            blcompat::stroke_line(*m_blContext, line.x1(), line.y1(), line.x2(), line.y2());
+            m_blContext->stroke_line(line.x1(), line.y1(), line.x2(), line.y2());
         }
     }
 }
@@ -1119,8 +653,8 @@ void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableStroke,
                 if (!fillPath.isEmpty())
                 {
                     m_blContext->save();
-                    blcompat::reset_transform(*m_blContext);
-                    blcompat::fill_path(*m_blContext, getBLPath(fillPath));
+                    m_blContext->reset_transform();
+                    m_blContext->fill_path(getBLPath(fillPath));
                     m_blContext->restore();
                 }
             }
@@ -1137,9 +671,9 @@ void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableStroke,
                 if (!finalTransformedStrokedPath.isEmpty())
                 {
                     m_blContext->save();
-                    blcompat::reset_transform(*m_blContext);
+                    m_blContext->reset_transform();
                     setBLBrush(m_blContext.value(), m_currentPen.brush());
-                    blcompat::fill_path(*m_blContext, getBLPath(finalTransformedStrokedPath));
+                    m_blContext->fill_path(getBLPath(finalTransformedStrokedPath));
                     m_blContext->restore();
                 }
             }
@@ -1152,7 +686,7 @@ void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableStroke,
 
     if ((isFillActive() && enableFill) || forceFill)
     {
-        blcompat::fill_path(*m_blContext, blPath);
+        m_blContext->fill_path(blPath);
     }
 
     if (isStrokeActive() && enableStroke)
@@ -1163,7 +697,7 @@ void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableStroke,
         }
         else
         {
-            blcompat::stroke_path(*m_blContext, blPath);
+            m_blContext->stroke_path(blPath);
         }
     }
 }
@@ -1171,7 +705,7 @@ void PDFBLPaintEngine::drawPathImpl(const QPainterPath& path, bool enableStroke,
 void PDFBLPaintEngine::drawPoints(const QPointF* points, int pointCount)
 {
     m_blContext->save();
-    blcompat::set_fill_style(*m_blContext, BLRgba32(m_currentPen.color().rgba()));
+    m_blContext->set_fill_style(BLRgba32(m_currentPen.color().rgba()));
 
     for (int i = 0; i < pointCount; ++i)
     {
@@ -1183,7 +717,7 @@ void PDFBLPaintEngine::drawPoints(const QPointF* points, int pointCount)
         }
 
         BLEllipse blEllipse(c.x(), c.y(), m_currentPen.widthF() * 0.5, m_currentPen.widthF() * 0.5);
-        blcompat::fill_ellipse(*m_blContext, blEllipse);
+        m_blContext->fill_ellipse(blEllipse);
     }
 
     m_blContext->restore();
@@ -1192,7 +726,7 @@ void PDFBLPaintEngine::drawPoints(const QPointF* points, int pointCount)
 void PDFBLPaintEngine::drawPoints(const QPoint* points, int pointCount)
 {
     m_blContext->save();
-    blcompat::set_fill_style(*m_blContext, BLRgba32(m_currentPen.color().rgba()));
+    m_blContext->set_fill_style(BLRgba32(m_currentPen.color().rgba()));
 
     for (int i = 0; i < pointCount; ++i)
     {
@@ -1204,7 +738,7 @@ void PDFBLPaintEngine::drawPoints(const QPoint* points, int pointCount)
         }
 
         BLEllipse blEllipse(c.x(), c.y(), m_currentPen.widthF() * 0.5, m_currentPen.widthF() * 0.5);
-        blcompat::fill_ellipse(*m_blContext, blEllipse);
+        m_blContext->fill_ellipse(blEllipse);
     }
 
     m_blContext->restore();
@@ -1282,7 +816,7 @@ void PDFBLPaintEngine::drawTiledPixmap(const QRectF& r, const QPixmap& pixmap, c
 
             if (tilePos.x() < r.right() && tilePos.y() < r.bottom())
             {
-                blcompat::blit_image(*m_blContext, getBLPoint(tilePos), blDrawImage);
+                m_blContext->blit_image(getBLPoint(tilePos), blDrawImage);
             }
         }
     }
@@ -1355,7 +889,7 @@ void PDFBLPaintEngine::drawImage(const QRectF& r, const QImage& pm, const QRectF
     BLPattern pattern;
     pattern.create(blDrawImage, BL_EXTEND_MODE_PAD, patternTransform);
 
-    blcompat::fill_rect(*m_blContext, BLRect(r.x(), r.y(), r.width(), r.height()), pattern);
+    m_blContext->fill_rect(BLRect(r.x(), r.y(), r.width(), r.height()), pattern);
 }
 
 QPaintEngine::Type PDFBLPaintEngine::type() const
@@ -1405,11 +939,11 @@ BLPath PDFBLPaintEngine::getBLPath(const QPainterPath& path)
         switch (element.type)
         {
         case QPainterPath::MoveToElement:
-            blcompat::move_to(blPath, element.x, element.y);
+            blPath.move_to(element.x, element.y);
             break;
 
         case QPainterPath::LineToElement:
-            blcompat::line_to(blPath, element.x, element.y);
+            blPath.line_to(element.x, element.y);
             break;
 
         case QPainterPath::CurveToElement:
@@ -1418,7 +952,7 @@ BLPath PDFBLPaintEngine::getBLPath(const QPainterPath& path)
                 const QPainterPath::Element& ctrlPoint1 = path.elementAt(i++);
                 const QPainterPath::Element& ctrlPoint2 = path.elementAt(i++);
                 const QPainterPath::Element& endPoint = path.elementAt(i);
-                blcompat::cubic_to(blPath, ctrlPoint1.x, ctrlPoint1.y, ctrlPoint2.x, ctrlPoint2.y, endPoint.x, endPoint.y);
+                blPath.cubic_to(ctrlPoint1.x, ctrlPoint1.y, ctrlPoint2.x, ctrlPoint2.y, endPoint.x, endPoint.y);
             }
             break;
 
@@ -1439,20 +973,20 @@ void PDFBLPaintEngine::setBLPen(BLContext& context, const QPen& pen)
     const qreal width = pen.widthF();
     const qreal miterLimit = pen.miterLimit();
 
-    blcompat::set_stroke_alpha(context, pen.color().alphaF());
-    blcompat::set_stroke_width(context, width);
-    blcompat::set_stroke_miter_limit(context, miterLimit);
+    context.set_stroke_alpha(pen.color().alphaF());
+    context.set_stroke_width(width);
+    context.set_stroke_miter_limit(miterLimit);
 
     switch (capStyle)
     {
     case Qt::FlatCap:
-        blcompat::set_stroke_caps(context, BL_STROKE_CAP_BUTT);
+        context.set_stroke_caps(BL_STROKE_CAP_BUTT);
         break;
     case Qt::SquareCap:
-        blcompat::set_stroke_caps(context, BL_STROKE_CAP_SQUARE);
+        context.set_stroke_caps(BL_STROKE_CAP_SQUARE);
         break;
     case Qt::RoundCap:
-        blcompat::set_stroke_caps(context, BL_STROKE_CAP_ROUND);
+        context.set_stroke_caps(BL_STROKE_CAP_ROUND);
         break;
     default:
         Q_ASSERT(false);
@@ -1462,23 +996,23 @@ void PDFBLPaintEngine::setBLPen(BLContext& context, const QPen& pen)
     switch (joinStyle)
     {
     case Qt::MiterJoin:
-        blcompat::set_stroke_join(context, BL_STROKE_JOIN_MITER_CLIP);
+        context.set_stroke_join(BL_STROKE_JOIN_MITER_CLIP);
         break;
     case Qt::BevelJoin:
-        blcompat::set_stroke_join(context, BL_STROKE_JOIN_BEVEL);
+        context.set_stroke_join(BL_STROKE_JOIN_BEVEL);
         break;
     case Qt::RoundJoin:
-        blcompat::set_stroke_join(context, BL_STROKE_JOIN_ROUND);
+        context.set_stroke_join(BL_STROKE_JOIN_ROUND);
         break;
     case Qt::SvgMiterJoin:
-        blcompat::set_stroke_join(context, BL_STROKE_JOIN_MITER_CLIP);
+        context.set_stroke_join(BL_STROKE_JOIN_MITER_CLIP);
         break;
     default:
         Q_ASSERT(false);
         break;
     }
 
-    blcompat::set_stroke_style(context, BLRgba32(color.rgba()));
+    context.set_stroke_style(BLRgba32(color.rgba()));
 }
 
 void PDFBLPaintEngine::strokeDashedPath(const QPainterPath& path)
@@ -1508,14 +1042,14 @@ void PDFBLPaintEngine::strokeDashedPath(const QPainterPath& path)
         {
             // Solid in the device space (the width in pixels)
             m_blContext->save();
-            blcompat::reset_transform(*m_blContext);
-            blcompat::set_stroke_width(*m_blContext, width);
-            blcompat::stroke_path(*m_blContext, getBLPath(strokedPath));
+            m_blContext->reset_transform();
+            m_blContext->set_stroke_width(width);
+            m_blContext->stroke_path(getBLPath(strokedPath));
             m_blContext->restore();
         }
         else
         {
-            blcompat::stroke_path(*m_blContext, getBLPath(path));
+            m_blContext->stroke_path(getBLPath(path));
         }
         return;
     }
@@ -1534,12 +1068,12 @@ void PDFBLPaintEngine::strokeDashedPath(const QPainterPath& path)
     m_blContext->save();
     if (isCosmetic)
     {
-        blcompat::reset_transform(*m_blContext);
+        m_blContext->reset_transform();
     }
-    blcompat::set_fill_style(*m_blContext, BLRgba32(m_currentPen.color().rgba()));
-    blcompat::set_fill_alpha(*m_blContext, m_currentPen.color().alphaF());
-    blcompat::set_fill_rule(*m_blContext, BL_FILL_RULE_NON_ZERO);
-    blcompat::fill_path(*m_blContext, getBLPath(outline));
+    m_blContext->set_fill_style(BLRgba32(m_currentPen.color().rgba()));
+    m_blContext->set_fill_alpha(m_currentPen.color().alphaF());
+    m_blContext->set_fill_rule(BL_FILL_RULE_NON_ZERO);
+    m_blContext->fill_path(getBLPath(outline));
     m_blContext->restore();
 }
 
@@ -1552,7 +1086,7 @@ void PDFBLPaintEngine::setBLBrush(BLContext& context, const QBrush& brush)
         {
             stops.append(BLGradientStop(stop.first, BLRgba32(stop.second.red(), stop.second.green(), stop.second.blue(), stop.second.alpha())));
         }
-        blcompat::assign_stops(blGradient, stops.constData(), stops.size());
+        blGradient.assign_stops(stops.constData(), stops.size());
     };
 
     switch (brush.style())
@@ -1562,7 +1096,7 @@ void PDFBLPaintEngine::setBLBrush(BLContext& context, const QBrush& brush)
         {
             QColor color = brush.color();
             BLRgba32 blColor = BLRgba32(color.red(), color.green(), color.blue(), color.alpha());
-            blcompat::set_fill_style(context, blColor);
+            context.set_fill_style(blColor);
             break;
         }
         case Qt::LinearGradientPattern:
@@ -1578,7 +1112,7 @@ void PDFBLPaintEngine::setBLBrush(BLContext& context, const QBrush& brush)
                 blLinearGradient.y1 = linearGradient->finalStop().y();
                 BLGradient blGradient(blLinearGradient);
                 setGradientStops(blGradient, *gradient);
-                blcompat::set_fill_style(context, blGradient);
+                context.set_fill_style(blGradient);
             }
             break;
         }
@@ -1598,10 +1132,10 @@ void PDFBLPaintEngine::setBLBrush(BLContext& context, const QBrush& brush)
                 blRadialGradientValues.x1 = radialGradient->focalPoint().x();
                 blRadialGradientValues.y1 = radialGradient->focalPoint().y();
                 blRadialGradientValues.r0 = radialGradient->radius();
-                blcompat::set_focal_radius(blRadialGradientValues, radialGradient->focalRadius());
+                blRadialGradientValues.r1 = radialGradient->focalRadius();
                 BLGradient blGradient(blRadialGradientValues);
                 setGradientStops(blGradient, *gradient);
-                blcompat::set_fill_style(context, blGradient);
+                context.set_fill_style(blGradient);
             }
             break;
         }
@@ -1676,10 +1210,9 @@ bool PDFBLPaintEngine::createSharedBLImage(BLImage& blImage, const QImage& image
     // passed to it (the nonconstant ones would detach the image and copy them). Whoever
     // modifies the image later detaches it, so the pixels held by Blend2D never change.
     QImage* heldImage = new QImage(image);
-    uchar* pixels = const_cast<uchar*>(heldImage->constBits());
-
-    if (blcompat::create_from_data(blImage, heldImage->width(), heldImage->height(), BL_FORMAT_PRGB32, pixels, heldImage->bytesPerLine(),
-                                   blcompat::readOnly, &PDFBLPaintEngine::destroySharedBLImage, heldImage) != BL_SUCCESS)
+    if (blImage.create_from_data_const(heldImage->width(), heldImage->height(), BL_FORMAT_PRGB32,
+                                       heldImage->constBits(), heldImage->bytesPerLine(),
+                                       &PDFBLPaintEngine::destroySharedBLImage, heldImage) != BL_SUCCESS)
     {
         // Blend2D calls the destroy function only for an image, which has been created
         delete heldImage;
@@ -1740,7 +1273,6 @@ void PDFBLPaintEngine::updateClipping(std::optional<QRegion> clipRegion,
             m_finalClipPath.reset();
             m_finalClipPathBoundingBox = QRectF();
             m_clipSingleRect = false;
-            blcompat::restore_clipping(*m_blContext);
             return;
 
         case Qt::ReplaceClip:
@@ -1771,17 +1303,19 @@ void PDFBLPaintEngine::updateClipping(std::optional<QRegion> clipRegion,
         QRectF testRect = m_finalClipPathBoundingBox.adjusted(1.0, 1.0, -2.0, -2.0);
         m_clipSingleRect = m_finalClipPath->contains(testRect);
     }
+}
 
-    if (m_clipSingleRect)
+void PDFBLPaintEngine::applyNativeClip()
+{
+    // Blend2D intersects successive native clips. Qt can replace or temporarily
+    // disable a clip, and updateClipping already computed the final intersection.
+    m_blContext->restore_clipping();
+    if (m_currentIsClipEnabled && m_clipSingleRect)
     {
-        BLMatrix2D matrix = blcompat::user_transform(*m_blContext);
-        blcompat::reset_transform(*m_blContext);
-        blcompat::clip_to_rect(*m_blContext, getBLRect(m_finalClipPath->boundingRect()));
-        blcompat::set_transform(*m_blContext, matrix);
-    }
-    else
-    {
-        blcompat::restore_clipping(*m_blContext);
+        const BLMatrix2D matrix = m_blContext->user_transform();
+        m_blContext->reset_transform();
+        m_blContext->clip_to_rect(getBLRect(m_finalClipPathBoundingBox));
+        m_blContext->set_transform(matrix);
     }
 }
 
@@ -1898,7 +1432,7 @@ void PDFBLPaintEngine::setFillRule(Qt::FillRule fillRule)
         break;
     }
 
-    blcompat::set_fill_rule(*m_blContext, blFillRule);
+    m_blContext->set_fill_rule(blFillRule);
 }
 
 }   // namespace pdf

@@ -1,0 +1,46 @@
+# settings.toml | Pdf4QtApp/settings.toml | rev 1.10.0
+# PDF4QT Reader reads this file beside the executable. Close the reader before editing.
+# On normal exit it saves the window and active tab preferences here.
+# Boolean values are true or false. Keep the quotes around text values.
+
+# Start maximized. Set to false for a normal window. View > Maximize window toggles this.
+maximized = true
+
+# Enter full screen when the first PDF opens. F11 toggles it and Esc returns to the window.
+full_screen = false
+
+# Show the Contents pane on documents with an outline. F12 toggles the pane.
+show_contents = false
+
+# Page layout accepts "single" for one page, "continuous" for a vertical scroll
+# or "facing" for two pages side by side.
+layout = "single"
+
+# In facing layout, set true for a right-hand cover followed by pages 2 and 3.
+# Set false to show pages 1 and 2 together.
+first_page_on_right = false
+
+# Hide white margins on screen. This does not crop the PDF or its printed pages.
+auto_crop_pages = false
+
+# Rotate the view clockwise by 0, 90, 180 or 270 degrees in addition to the PDF rotation.
+rotation_degrees = 0
+
+# Start with the text selection tool active. Ctrl+T toggles selection.
+select_text = false
+
+# Fit the page or spread to the window using "width", "height" or "page".
+# Choose "percent" to use the fixed zoom below.
+zoom = "width"
+
+# Fixed zoom in whole percent from 8 through 6400. Use 100 for actual size.
+zoom_percent = 100
+
+# Apply one effect to images before zoom resampling. Choose "none" to disable it.
+# Smoothing options are "box", "fast_guided", "fast_bilateral",
+# "permutohedral_bilateral" and "propagated".
+# Sharpening options are "contrast_adaptive_sharpening" and "domain_transform_sharpening".
+filter = "none"
+
+# Set the selected effect to "low", "medium" or "high". Ignored when filter is "none".
+strength = "medium"

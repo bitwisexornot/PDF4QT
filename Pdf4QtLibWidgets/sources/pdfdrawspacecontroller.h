@@ -1,4 +1,4 @@
-// pdfdrawspacecontroller.h | Pdf4QtLibWidgets/sources/pdfdrawspacecontroller.h | rev 1.9.0
+// pdfdrawspacecontroller.h | Pdf4QtLibWidgets/sources/pdfdrawspacecontroller.h | rev 1.10.0
 // MIT License
 //
 // Copyright (c) 2018-2026 Jakub Melka and Contributors
@@ -24,6 +24,7 @@
 #ifndef PDFDRAWSPACECONTROLLER_H
 #define PDFDRAWSPACECONTROLLER_H
 
+#include "pdfimagefilter.h"
 #include "pdfsignaturehandler.h"
 #include "pdfwidgetsglobal.h"
 #include "pdfglobal.h"
@@ -335,6 +336,10 @@ public:
     /// Change displayed bounds without editing PDF boxes or the print layout.
     void setPageViewBoxes(const QMap<PDFInteger, QRectF>& boxes);
     QRectF getPageViewBox(PDFInteger pageIndex) const;
+
+    /// Per-view raster processing. Print and crop passes use the original data.
+    PDFImageFilter getImageFilter() const { return m_imageFilter; }
+    void setImageFilter(PDFImageFilter filter);
 
     /// Creates page point to device point matrix for the given rectangle. It creates transformation
     /// from the displayed page bounds to the target rectangle.
@@ -795,6 +800,7 @@ private:
     /// Cache of the images downscaled for the current zoom. Precompiled pages are
     /// independent on the zoom, so the downscaled images cannot be stored in them;
     /// this cache is not counted into the memory limit of their cache either.
+    PDFImageFilter m_imageFilter;
     PDFScaledImageCache m_scaledImageCache;
 
     /// Cache clear timer

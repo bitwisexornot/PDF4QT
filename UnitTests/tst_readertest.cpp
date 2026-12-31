@@ -1,4 +1,4 @@
-// tst_readertest.cpp | UnitTests/tst_readertest.cpp | rev 1.9.0
+// tst_readertest.cpp | UnitTests/tst_readertest.cpp | rev 1.10.0
 #include "readerfeatures.h"
 #include "readerview.h"
 #include "readerwindow.h"
@@ -10,11 +10,13 @@
 #include "pdfdocumentwriter.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfdrawwidget.h"
+#include "pdfoutline.h"
 #include "pdfwidgetannotation.h"
 #include "pdfwidgetformmanager.h"
 #include "pdfwidgettool.h"
 
 #include <QAction>
+#include <QDockWidget>
 #include <QLineEdit>
 #include <QMenu>
 #include <QSpinBox>
@@ -24,6 +26,8 @@
 #include <QPdfWriter>
 #include <QTemporaryDir>
 #include <QtTest>
+
+#include <algorithm>
 
 class ReaderTest : public QObject
 {
@@ -36,8 +40,12 @@ private slots:
     void search();
     void closeDuringSearch();
     void readerWindow();
+    void filtersAndPreferences();
+    void restoredView();
+    void settingsFile();
     void facingPages();
     void autoCropPages();
+    void autoCropRotatedNote();
 
 private:
     QTemporaryDir m_directory;
@@ -102,7 +110,7 @@ void ReaderTest::canvasAndNavigation()
     pdf::PDFDrawWidgetProxy* proxy = widget->getDrawWidgetProxy();
     QVERIFY(widget->getAnnotationManager()->isReadOnly());
     QVERIFY(widget->getFormManager()->isReadOnlyForm());
-    QCOMPARE(proxy->getPageLayout(), pdf::PageLayout::OneColumn);
+    QCOMPARE(proxy->getPageLayout(), pdf::PageLayout::SinglePage);
     QVERIFY(proxy->getZoomFitHint() == pdf::PDFDrawWidgetProxy::ZoomHint::FitWidth);
     QCOMPARE(view.currentPage(), 0);
 
@@ -256,6 +264,228 @@ void ReaderTest::readerWindow()
     QVERIFY(!page->isEnabled());
     window.openFile(m_fileName);
     QCOMPARE(tabs->count(), 1);
+}
+
+void ReaderTest::filtersAndPreferences()
+{
+    using Type = pdf::PDFImageFilter::Type;
+    using Strength = pdf::PDFImageFilter::Strength;
+    using Settings = pdf::ReaderSettings;
+    pdf::ReaderWindow window;
+    window.show();
+    auto* filters = window.findChild<QMenu*>(QStringLiteral("imageFilters"));
+    auto* crop = window.findChild<QAction*>(QStringLiteral("autoCropPages"));
+    auto* maximize = window.findChild<QAction*>(QStringLiteral("maximizeWindow"));
+    if (!filters || !crop || !maximize)
+        QFAIL("The View menu is missing filter, crop or maximize actions.");
+    QVERIFY(maximize->isCheckable());
+    QVERIFY(!filters->menuAction()->isEnabled());
+    auto* menu = qobject_cast<QMenu*>(crop->parent());
+    QVERIFY(menu);
+    QCOMPARE(menu->actions().indexOf(filters->menuAction()), menu->actions().indexOf(crop) + 1);
+    maximize->trigger();
+    QTRY_VERIFY(window.isMaximized() && maximize->isChecked());
+    maximize->trigger();
+    QTRY_VERIFY(!window.isMaximized() && !maximize->isChecked());
+
+    window.openFile(m_fileName);
+    QVERIFY(filters->menuAction()->isEnabled());
+    auto* view = window.findChild<pdf::ReaderView*>();
+    QVERIFY(view);
+    auto* proxy = view->widget()->getDrawWidgetProxy();
+    QCOMPARE(proxy->getPageLayout(), pdf::PageLayout::SinglePage);
+    QCOMPARE(proxy->getImageFilter().type, Type::None);
+    const auto items = filters->actions();
+    if (items.isEmpty())
+        QFAIL("Expected a Strength submenu below the image filters.");
+    auto* strengthMenu = items.last()->menu();
+    if (!strengthMenu)
+        QFAIL("The Strength submenu is missing.");
+    QVERIFY(!strengthMenu->isEnabled());
+    int count = 0;
+    for (auto* item : items)
+    {
+        if (!item->isCheckable())
+            continue;
+        item->trigger();
+        QCOMPARE(std::count_if(items.begin(), items.end(), [](QAction* a) { return a->isChecked(); }), 1);
+        QCOMPARE(proxy->getImageFilter().type, Type(count));
+        if (count++)
+        {
+            QVERIFY(strengthMenu->isEnabled());
+            QCOMPARE(strengthMenu->actions().size(), 3);
+            for (auto* strength : strengthMenu->actions())
+            {
+                strength->trigger();
+                QCOMPARE(proxy->getImageFilter().strength, Strength(strength->data().toInt()));
+            }
+        }
+    }
+    QCOMPARE(count, 8);
+    crop->trigger();
+    for (const auto& name : { QStringLiteral("facingPages"), QStringLiteral("firstPageOnRightSide"),
+                              QStringLiteral("fitHeight") })
+    {
+        auto* action = window.findChild<QAction*>(name);
+        if (!action)
+            QFAIL(qPrintable(name));
+        action->trigger();
+    }
+    const auto saved = window.settings();
+    QVERIFY(saved.right && saved.autoCrop && saved.layout == Settings::Layout::Facing);
+    QCOMPARE(saved.zoom, Settings::Zoom::Height);
+    QCOMPARE(saved.filter.type, Type::DomainTransformSharpening);
+    QCOMPARE(saved.filter.strength, Strength::High);
+
+    const auto other = m_directory.filePath(QStringLiteral("Unfiltered.pdf"));
+    QVERIFY(QFile::copy(m_fileName, other));
+    window.openFile(other);
+    QVERIFY(items.first()->isChecked() && !strengthMenu->isEnabled());
+    window.openFile(m_fileName);
+    QVERIFY(window.settings() == saved);
+    items.first()->trigger();
+    QCOMPARE(proxy->getImageFilter().type, Type::None);
+
+    pdf::ReaderWindow restored(nullptr, saved);
+    restored.show();
+    restored.openFile(m_fileName);
+    QVERIFY(restored.settings() == saved);
+    auto* tabs = restored.findChild<QTabWidget*>();
+    QVERIFY(tabs);
+    tabs->tabCloseRequested(0);
+    QCOMPARE(tabs->count(), 0);
+    QVERIFY(restored.settings() == saved);
+}
+
+void ReaderTest::restoredView()
+{
+    pdf::PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 480, 640));
+    pdf::PDFOutlineItem root;
+    auto chapter = QSharedPointer<pdf::PDFOutlineItem>::create();
+    chapter->setTitle(QStringLiteral("Chapter"));
+    root.addChild(chapter);
+    builder.setOutline(&root);
+    const auto document = builder.build();
+    const auto path = m_directory.filePath(QStringLiteral("Chapter.pdf"));
+    pdf::PDFDocumentWriter writer(nullptr);
+    const auto result = writer.write(path, &document, false);
+    QVERIFY2(bool(result), qPrintable(result.getErrorMessage()));
+
+    pdf::ReaderSettings prefs;
+    prefs.maximized = false;
+    prefs.fullScreen = prefs.showContents = true;
+    prefs.rotationDegrees = 90;
+    pdf::ReaderWindow window(nullptr, prefs);
+    window.show();
+    window.openFile(path);
+    QTRY_VERIFY(window.isActiveWindow() && window.isFullScreen());
+    QVERIFY(window.settings().fullScreen);
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QTRY_VERIFY(!window.isFullScreen() && !window.settings().fullScreen);
+    auto* view = window.findChild<pdf::ReaderView*>();
+    auto* contents = window.findChild<QDockWidget*>();
+    QVERIFY(view && contents);
+    auto* proxy = view->widget()->getDrawWidgetProxy();
+    QCOMPARE(proxy->getPageRotation(), pdf::PageRotation::Rotate90);
+    QTest::keyClick(&window, Qt::Key_R, Qt::ControlModifier);
+    QCOMPARE(proxy->getPageRotation(), pdf::PageRotation::Rotate180);
+    QCOMPARE(window.settings().rotationDegrees, 180);
+
+    // A tab without an outline must not discard the user's sidebar preference.
+    QTRY_VERIFY(contents->isVisible());
+    window.openFile(m_fileName);
+    QVERIFY(!contents->isVisible() && !contents->toggleViewAction()->isEnabled());
+    QVERIFY(window.settings().showContents);
+    QCOMPARE(window.settings().rotationDegrees, 90);
+    window.openFile(path);
+    QTRY_VERIFY(contents->isVisible());
+    QCOMPARE(window.settings().rotationDegrees, 180);
+    contents->toggleViewAction()->trigger();
+    QVERIFY(!contents->isVisible() && !window.settings().showContents);
+    QTest::keyClick(&window, Qt::Key_F11);
+    QTRY_VERIFY(window.isFullScreen() && window.settings().fullScreen);
+}
+
+void ReaderTest::settingsFile()
+{
+    using Settings = pdf::ReaderSettings;
+    using File = pdf::ReaderSettingsFile;
+    const QString path = m_directory.filePath(QStringLiteral("settings.toml"));
+    const auto read = [&]()
+    {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    const auto write = [&](const QByteArray& bytes)
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), bytes.size());
+    };
+    const auto checkComments = [&](bool partial)
+    {
+        QList<QByteArray> keys = { "maximized", "full_screen", "show_contents", "rotation_degrees",
+                                  "layout", "first_page_on_right", "auto_crop_pages", "select_text",
+                                  "zoom", "zoom_percent", "filter", "strength" };
+        QByteArray previous;
+        for (const auto& line : read().split('\n'))
+        {
+            const QByteArray text = line.trimmed();
+            if (!text.isEmpty() && !text.startsWith('#'))
+            {
+                const auto key = text.left(text.indexOf('=')).trimmed();
+                QVERIFY2(keys.removeOne(key), key.constData());
+                if (!partial || key != "layout")
+                    QVERIFY2(previous.startsWith('#') && previous.size() > 1, key.constData());
+            }
+            previous = text;
+        }
+        QVERIFY(keys.isEmpty());
+    };
+    QVERIFY(!QFile::exists(path));
+    const File initial(path);
+    QVERIFY(initial.settings() == Settings());
+    QVERIFY(initial.settings().maximized);
+    QVERIFY(!initial.settings().fullScreen && !initial.settings().showContents);
+    QCOMPARE(initial.settings().rotationDegrees, 0);
+    QVERIFY(initial.save(initial.settings()));
+    checkComments(false);
+    QVERIFY(read().contains("# Page layout"));
+    const File input(path);
+    auto prefs = input.settings();
+    prefs.layout = Settings::Layout::Facing;
+    prefs.maximized = false;
+    prefs.fullScreen = prefs.showContents = true;
+    prefs.rotationDegrees = 270;
+    prefs.autoCrop = prefs.right = prefs.selectText = true;
+    prefs.zoom = Settings::Zoom::Percent;
+    prefs.zoomPercent = 145;
+    prefs.filter = { pdf::PDFImageFilter::Type::FastBilateral, pdf::PDFImageFilter::Strength::High };
+    QVERIFY(input.save(prefs));
+    QVERIFY(File(path).settings() == prefs);
+    QVERIFY(read().contains("# Page layout"));
+    const File stale(path);
+    write("layout = 'continuous' # local comment\n");
+    QVERIFY(!stale.save(Settings()));
+    const File partial(path);
+    QCOMPARE(partial.settings().layout, Settings::Layout::Continuous);
+    QVERIFY(partial.save(prefs));
+    QVERIFY(read().contains("# local comment"));
+    checkComments(true);
+    QVERIFY(File(path).settings() == prefs);
+    for (const QByteArray& bad : { QByteArray("layout = ["), QByteArray("zoom_percent = 7000"),
+                                  QByteArray("filter = 'unrecognized'"), QByteArray("other = true"),
+                                  QByteArray("full_screen = 1"), QByteArray("show_contents = 'true'"),
+                                  QByteArray("rotation_degrees = 45"), QByteArray("rotation_degrees = 360"),
+                                  QByteArray("rotation_degrees = -90"), QByteArray("rotation_degrees = 90.0"),
+                                  QByteArray("select_text = 123"), QByteArray(65537, '#') })
+    {
+        write(bad);
+        const File invalid(path);
+        QVERIFY(!invalid.save(prefs));
+        QCOMPARE(read(), bad);
+    }
 }
 
 void ReaderTest::facingPages()
@@ -480,6 +710,76 @@ void ReaderTest::autoCropPages()
     right->trigger();
     QTRY_VERIFY(fits(0, false));
     QVERIFY(crop->isChecked() && right->isChecked());
+}
+
+void ReaderTest::autoCropRotatedNote()
+{
+    // At 270 degrees the upright note extends to the left of its PDF rectangle.
+    // Put all page content and the note's popup on the other side of that edge.
+    const QRectF paper(0, 0, 540, 680);
+    pdf::PDFDocumentBuilder builder;
+    const auto ref = builder.appendPage(paper);
+    builder.setPageRotation(ref, pdf::PageRotation::Rotate270);
+    pdf::PDFPageContentStreamBuilder stream(&builder, pdf::PDFContentStreamBuilder::CoordinateSystem::PDF);
+    QPainter* painter = stream.begin(ref);
+    QVERIFY(painter);
+    painter->fillRect(QRectF(240, 90, 120, 130), Qt::blue);
+    stream.end(painter);
+    builder.createAnnotationText(ref, QRectF(120, 380, 32, 32), pdf::TextAnnotationIcon::Note,
+                                 QString(), QString(), QStringLiteral("Margin note"), false);
+    const auto document = builder.build();
+    const auto path = m_directory.filePath(QStringLiteral("Rotated note.pdf"));
+    pdf::PDFDocumentWriter writer(nullptr);
+    const auto result = writer.write(path, &document, false);
+    QVERIFY2(bool(result), qPrintable(result.getErrorMessage()));
+
+    pdf::ReaderView view;
+    view.resize(900, 700);
+    QString error;
+    QVERIFY2(view.load(path, &error), qPrintable(error));
+    view.show();
+    auto* proxy = view.widget()->getDrawWidgetProxy();
+    auto* canvas = view.widget()->getDrawWidget()->getWidget();
+    auto* manager = view.widget()->getAnnotationManager();
+    const auto* page = view.document()->getCatalog()->getPage(0);
+    const auto& items = manager->getPageAnnotations(0).annotations;
+    const auto note = std::find_if(items.begin(), items.end(), [](const auto& item)
+    {
+        return item.annotation && item.annotation->getType() == pdf::AnnotationType::Text;
+    });
+    QVERIFY(note != items.end());
+    const auto flags = note->annotation->getEffectiveFlags();
+    QVERIFY(flags.testFlag(pdf::PDFAnnotation::NoZoom) && flags.testFlag(pdf::PDFAnnotation::NoRotate));
+    proxy->performOperation(pdf::PDFDrawWidgetProxy::ZoomFit);
+    view.setAutoCropPages(true);
+    QTRY_VERIFY_WITH_TIMEOUT(proxy->getPageViewBox(0) != paper, 15000);
+    QVERIFY(proxy->getPageViewBox(0).left() < note->annotation->getRectangle().left());
+
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto snapshot = proxy->getSnapshot();
+        const auto* item = snapshot.getPageSnapshot(0);
+        QVERIFY(item);
+        QRectF rectangle = note->annotation->getRectangle();
+        const auto matrix = manager->prepareTransformations(item->pageToDeviceMatrix, canvas, flags, page, rectangle);
+        const auto footprint = matrix.mapRect(rectangle);
+        QVERIFY(item->rect.adjusted(-0.01, -0.01, 0.01, 0.01).contains(footprint));
+
+        // Check the yellow icon itself, not just the reserved space.
+        const auto image = canvas->grab().toImage();
+        const qreal ratio = image.devicePixelRatio();
+        const auto area = QTransform::fromScale(ratio, ratio).mapRect(footprint).toAlignedRect().intersected(image.rect());
+        int yellow = 0;
+        for (int y = area.top(); y <= area.bottom(); ++y)
+            for (int x = area.left(); x <= area.right(); ++x)
+            {
+                const QColor color = image.pixelColor(x, y);
+                if (color.red() > 160 && color.green() > 160 && color.blue() < 90)
+                    ++yellow;
+            }
+        QVERIFY(yellow > 10);
+        proxy->performOperation(pdf::PDFDrawWidgetProxy::RotateRight);
+    }
 }
 
 QTEST_MAIN(ReaderTest)
