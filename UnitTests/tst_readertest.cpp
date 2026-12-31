@@ -1,4 +1,4 @@
-// tst_readertest.cpp | UnitTests/tst_readertest.cpp | rev 1.9.0
+// tst_readertest.cpp | UnitTests/tst_readertest.cpp | rev 1.10.0
 #include "readerfeatures.h"
 #include "readerview.h"
 #include "readerwindow.h"
@@ -25,6 +25,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <algorithm>
+
 class ReaderTest : public QObject
 {
     Q_OBJECT
@@ -38,6 +40,7 @@ private slots:
     void readerWindow();
     void facingPages();
     void autoCropPages();
+    void autoCropRotatedNote();
 
 private:
     QTemporaryDir m_directory;
@@ -480,6 +483,76 @@ void ReaderTest::autoCropPages()
     right->trigger();
     QTRY_VERIFY(fits(0, false));
     QVERIFY(crop->isChecked() && right->isChecked());
+}
+
+void ReaderTest::autoCropRotatedNote()
+{
+    // At 270 degrees the upright note extends to the left of its PDF rectangle.
+    // Put all page content and the note's popup on the other side of that edge.
+    const QRectF paper(0, 0, 540, 680);
+    pdf::PDFDocumentBuilder builder;
+    const auto ref = builder.appendPage(paper);
+    builder.setPageRotation(ref, pdf::PageRotation::Rotate270);
+    pdf::PDFPageContentStreamBuilder stream(&builder, pdf::PDFContentStreamBuilder::CoordinateSystem::PDF);
+    QPainter* painter = stream.begin(ref);
+    QVERIFY(painter);
+    painter->fillRect(QRectF(240, 90, 120, 130), Qt::blue);
+    stream.end(painter);
+    builder.createAnnotationText(ref, QRectF(120, 380, 32, 32), pdf::TextAnnotationIcon::Note,
+                                 QString(), QString(), QStringLiteral("Margin note"), false);
+    const auto document = builder.build();
+    const auto path = m_directory.filePath(QStringLiteral("Rotated note.pdf"));
+    pdf::PDFDocumentWriter writer(nullptr);
+    const auto result = writer.write(path, &document, false);
+    QVERIFY2(bool(result), qPrintable(result.getErrorMessage()));
+
+    pdf::ReaderView view;
+    view.resize(900, 700);
+    QString error;
+    QVERIFY2(view.load(path, &error), qPrintable(error));
+    view.show();
+    auto* proxy = view.widget()->getDrawWidgetProxy();
+    auto* canvas = view.widget()->getDrawWidget()->getWidget();
+    auto* manager = view.widget()->getAnnotationManager();
+    const auto* page = view.document()->getCatalog()->getPage(0);
+    const auto& items = manager->getPageAnnotations(0).annotations;
+    const auto note = std::find_if(items.begin(), items.end(), [](const auto& item)
+    {
+        return item.annotation && item.annotation->getType() == pdf::AnnotationType::Text;
+    });
+    QVERIFY(note != items.end());
+    const auto flags = note->annotation->getEffectiveFlags();
+    QVERIFY(flags.testFlag(pdf::PDFAnnotation::NoZoom) && flags.testFlag(pdf::PDFAnnotation::NoRotate));
+    proxy->performOperation(pdf::PDFDrawWidgetProxy::ZoomFit);
+    view.setAutoCropPages(true);
+    QTRY_VERIFY_WITH_TIMEOUT(proxy->getPageViewBox(0) != paper, 15000);
+    QVERIFY(proxy->getPageViewBox(0).left() < note->annotation->getRectangle().left());
+
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto snapshot = proxy->getSnapshot();
+        const auto* item = snapshot.getPageSnapshot(0);
+        QVERIFY(item);
+        QRectF rectangle = note->annotation->getRectangle();
+        const auto matrix = manager->prepareTransformations(item->pageToDeviceMatrix, canvas, flags, page, rectangle);
+        const auto footprint = matrix.mapRect(rectangle);
+        QVERIFY(item->rect.adjusted(-0.01, -0.01, 0.01, 0.01).contains(footprint));
+
+        // Check the yellow icon itself, not just the reserved space.
+        const auto image = canvas->grab().toImage();
+        const qreal ratio = image.devicePixelRatio();
+        const auto area = QTransform::fromScale(ratio, ratio).mapRect(footprint).toAlignedRect().intersected(image.rect());
+        int yellow = 0;
+        for (int y = area.top(); y <= area.bottom(); ++y)
+            for (int x = area.left(); x <= area.right(); ++x)
+            {
+                const QColor color = image.pixelColor(x, y);
+                if (color.red() > 160 && color.green() > 160 && color.blue() < 90)
+                    ++yellow;
+            }
+        QVERIFY(yellow > 10);
+        proxy->performOperation(pdf::PDFDrawWidgetProxy::RotateRight);
+    }
 }
 
 QTEST_MAIN(ReaderTest)

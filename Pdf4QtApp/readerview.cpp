@@ -1,4 +1,4 @@
-// readerview.cpp | Pdf4QtApp/readerview.cpp | rev 1.9.0
+// readerview.cpp | Pdf4QtApp/readerview.cpp | rev 1.10.0
 #include "readerview.h"
 #include "readerfeatures.h"
 
@@ -143,6 +143,12 @@ ReaderView::ReaderView(QWidget* parent) :
         if (PDFDeferredDeletion::isRetired(this))
             return;
 
+        // A screen change can make the in-flight NoZoom bounds obsolete.
+        if (m_cropDpiX != m_widget->logicalDpiX())
+        {
+            scheduleCrop();
+            return;
+        }
         const QRectF bounds = m_cropWatcher.result();
         m_cropBoxes.insert(index, bounds);
         if (m_autoCropPages && bounds.isValid() && bounds != m_document->getCatalog()->getPage(index)->getMediaBox())
@@ -284,7 +290,7 @@ void ReaderView::setAutoCropPages(bool enabled)
     auto* proxy = m_widget->getDrawWidgetProxy();
     if (enabled)
     {
-        if (!m_cropBoxes.isEmpty())
+        if (!m_cropBoxes.isEmpty() && m_cropDpiX == m_widget->logicalDpiX())
             proxy->setPageViewBoxes(m_cropBoxes);
         scheduleCrop();
     }
@@ -297,7 +303,18 @@ void ReaderView::setAutoCropPages(bool enabled)
 
 void ReaderView::scheduleCrop()
 {
-    if (m_autoCropPages && m_pendingCrop < 0 && !m_cropTimer.isActive())
+    if (!m_autoCropPages || m_pendingCrop >= 0)
+        return;
+
+    // NoZoom appearances use the destination screen's logical DPI.
+    const int dpi = m_widget->logicalDpiX();
+    if (m_cropDpiX != dpi)
+    {
+        m_cropDpiX = dpi;
+        m_cropBoxes.clear();
+        m_widget->getDrawWidgetProxy()->setPageViewBoxes({});
+    }
+    if (!m_cropTimer.isActive())
         m_cropTimer.start(0);
 }
 
@@ -330,9 +347,39 @@ void ReaderView::analyzeVisiblePage()
             for (const auto& item : m_annotations->getPageAnnotations(index).annotations)
             {
                 const auto& annotation = item.annotation;
-                if (annotation && !(annotation->getEffectiveFlags() & (PDFAnnotation::Hidden | PDFAnnotation::NoView)))
-                    annotations = annotations.united(annotation->getRectangle().normalized().intersected(box));
+                if (!annotation || annotation->isReplyTo())
+                    continue;
+                const auto flags = annotation->getEffectiveFlags();
+                if (flags & (PDFAnnotation::Hidden | PDFAnnotation::NoView))
+                    continue;
+
+                QRectF rect = annotation->getRectangle().normalized();
+                annotations = annotations.united(rect.intersected(box));
+                if (flags & (PDFAnnotation::NoRotate | PDFAnnotation::NoZoom))
+                {
+                    // With an identity page matrix the renderer returns the adjusted
+                    // footprint in PDF coordinates, independent of the reader zoom.
+                    const auto matrix = m_annotations->prepareTransformations({}, m_widget, flags, page, rect);
+                    const QRectF displayed = matrix.mapRect(rect);
+                    // A NoZoom appearance can extend beyond the PDF crop box.
+                    // A note with no appearance stream uses a built-in icon whose
+                    // size need not match its rectangle. Keep the full page in both cases.
+                    if (!box.contains(displayed) ||
+                        (annotation->getType() == AnnotationType::Text &&
+                         !m_document->getObject(m_annotations->getAppearanceStream(item)).isStream()))
+                    {
+                        annotations = box;
+                        break;
+                    }
+                    annotations = annotations.united(displayed);
+                }
             }
+        }
+
+        if (annotations == box)
+        {
+            m_cropBoxes.insert(index, {});
+            continue;
         }
 
         // The compiler cache can evict the page immediately after this call.
