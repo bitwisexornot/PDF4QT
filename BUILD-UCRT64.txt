@@ -1,0 +1,36 @@
+PDF4QT Reader 1.10.0 for MSYS2 UCRT64
+=====================================
+
+Extract the whole source archive to a short path such as
+C:\src\PDF4QT-UCRT64-Reader-1.10.0. In an MSYS2 UCRT64 shell, change to
+the directory containing Makefile.msys2 and run the following commands.
+
+    pacman -S --needed make
+    make -f Makefile.msys2 check-source
+    make -f Makefile.msys2 packages
+    make -f Makefile.msys2 JOBS=4 deploy
+    ./build/ucrt64/dist/PDF4QT.exe
+
+The packages step uses pacman. Skip it when the system packages are
+already installed. Use a fresh build directory when upgrading from 1.9.0.
+The project requires CMake 3.30 or later and Qt 6.9 or later.
+
+The regular build compiles the bundled Blend2D 0.22.0, AsmJit 1.26.0,
+SIMD resizer, image filters and toml-c. No separate Blend2D or AsmJit
+installation, source download or vcpkg setup is needed. The UCRT64
+defaults enable JIT and SIMD. OCR, scanning, speech, MCP and the editor
+are off. The Windows resource version is 1.10.0.0.
+
+Run the automated reader checks with the following command.
+
+    make -f Makefile.msys2 JOBS=4 test
+
+Keep the entire dist directory together. The reader starts maximized
+in single-page mode. Use View > Filters to choose one effect and set
+its strength. Select None to clear the effect. Auto-crop Pages, filters
+and zoom apply to the view. The original PDF and printed pages are unchanged.
+
+The active tab's preferences are saved on normal exit to settings.toml
+beside PDF4QT.exe when the directory is writable. The file describes all
+available options. Close the reader before editing it. See README.md for
+the full build and settings guide.
