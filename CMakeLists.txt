@@ -439,6 +439,7 @@ cmake_path(RELATIVE_PATH PDF4QT_INSTALL_LICENSES_DIR
 configure_file(config.h.cmake config.h)
 
 add_subdirectory(third_party/image-processing)
+add_subdirectory(third_party/image-filter)
 add_subdirectory(Pdf4QtLibCore)
 
 # License texts of the third-party libraries, fonts and data, which the packages carry. They are
