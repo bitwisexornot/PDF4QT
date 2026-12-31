@@ -110,11 +110,91 @@ The executable names are: PDF4QT and PdfTool. Releases before the version 2.0 co
 
 This software can be compiled on both Windows and Linux. A compiler supporting the C++20 standard is needed.
 
-On Windows, you can use Visual Studio 2022 or MinGW.
+On Windows, you can use Visual Studio 2022 or MSYS2 UCRT64 (MinGW-w64 GCC).
 
 On Linux, a GCC version >= 8 should work, altough we tested it with GCC 11.
 
-### Compiling from sources
+### MSYS2 UCRT64
+
+Open the [MSYS2 UCRT64 shell](https://www.msys2.org/docs/environments/) in the source directory.
+Install GNU Make once, then use [Makefile.msys2](Makefile.msys2) for all build and packaging steps.
+
+```bash
+pacman -S --needed make
+make -f Makefile.msys2 list-packages
+make -f Makefile.msys2 deps
+make -f Makefile.msys2 JOBS=4
+make -f Makefile.msys2 test JOBS=4
+make -f Makefile.msys2 install
+```
+
+`packages` installs the listed MSYS tools and UCRT64 packages with pacman, including GCC, Qt6,
+Clipper2, the image codecs and color management libraries, OpenSSL, SQLite, Tesseract and Leptonica.
+`deps` also builds static Blend2D with embedded AsmJit. The makefile reads the pinned revisions and
+SHA-512 checksums from [the project overlays](vcpkg/overlays/general), verifies the archives before
+extraction and keeps dependency sources and build products in `build/ucrt64/deps`.
+For offline builds with packages already installed, supply existing `BLEND2D_SOURCE` and `ASMJIT_SOURCE`
+directories on the make command line. Use `JIT=OFF` to omit AsmJit.
+
+The makefile selects native UCRT64 GCC and CMake. GNU Make runs the generated MSYS Makefiles for
+the project and Qt tools. Release builds use `-O3 -fomit-frame-pointer` for C and C++, including
+Blend2D. The repository pins Blend2D 0.21.2. The synchronous overlay rendering workaround applies
+only to builds using Blend2D 0.22.1.
+
+`JOBS` defaults to 2. Set `BUILD_DIR` to change the build directory and `PREFIX` to change the
+install prefix, which defaults to `build/ucrt64/install`. Run `build/ucrt64/bin/PDF4QT.exe` in
+the UCRT64 shell, or start the installed copy in `build/ucrt64/install/bin`. OCR is enabled by
+default. Use `OCR=OFF` consistently for package selection and subsequent builds to omit it.
+The scanner backend needs WIA 2.0 transfer interfaces and WRL. Use `SCANNER=OFF` to omit it
+or `CMAKE_ARGS=-DPDF4QT_SCANNER_REQUIRED=ON` to require it.
+
+#### Packaging the Windows runtime
+
+The deployment targets use Python 3.9 or newer and the same Qt6 installation as the build.
+
+```bash
+make -f Makefile.msys2 test-deploy
+make -f Makefile.msys2 release-zip
+make -f Makefile.msys2 verify-deploy
+```
+
+The `deploy` target stages `PDF4QT.exe`, `PdfTool.exe`, their libraries, translations, notices and enabled OCR
+data in `build/ucrt64/dist`. It runs the selected prefix's `qtpaths` and `windeployqt`, writes `qt.conf`, and
+adds runtime plugins for images, SVG icons, speech, network access and TLS. It follows normal, delay-loaded
+and forwarded PE imports recursively, including the plugins, using the UCRT64 bin directory for missing DLLs.
+It includes the OpenSSL legacy provider needed to read older PKCS#12 files. When the Qt OpenSSL
+plugin is installed, deployment checks its DLL imports and those of the provider for a matching
+OpenSSL 3 or 4 runtime pair. If neither identifies a version, keep just one complete x64 pair
+in the selected prefix. Mixed or ambiguous pairs stop deployment.
+
+On Windows, deployment runs `PDF4QT.exe --version` and a temporary Qt probe with the development directories
+removed from the search path. The probe checks the Windows platform, TLS, JPEG and SVG plugins without
+a network request. It loads the OpenSSL backend explicitly when packaged. The deployment replaces a previously generated bundle only after validation.
+`verify-deploy` rechecks the file hashes and imports recorded in `deployment-manifest.json`.
+`release-zip` runs deployment and writes `PDF4QT-<version>-UCRT64.zip` in the build directory.
+Extract the whole ZIP together. The makefile's `install` target includes this runtime.
+
+#### Cross-compiling from Linux
+
+Install a UCRT-targeting `x86_64-w64-mingw32` GCC toolchain including `windres`. Extract the Windows dependency
+packages into a common prefix and install the UCRT64 build of Blend2D there. Use the same Qt version for the
+host tools (including Linguist Tools) and the target libraries. Configure a fresh build tree with the paths
+to the target prefix and the host Qt installation.
+
+```bash
+cmake -S . -B build-cross-ucrt64 -G "Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=cmake/UCRT64.cmake \
+  -DPDF4QT_UCRT64_ROOT=/opt/msys64/ucrt64 -DQT_HOST_PATH=/opt/qt-host \
+  -DCMAKE_BUILD_TYPE=Release -DPDF4QT_ENABLE_OCR=OFF
+cmake --build build-cross-ucrt64 --target Pdf4QtApp PdfTool
+```
+
+The toolchain looks up programs on the host and libraries, headers and package configurations in the target prefix.
+Configuration checks the compiler's UCRT and x86-64 target macros before looking for Qt. Run the resulting binaries
+and tests on Windows with the corresponding UCRT64 runtime dependencies. The cross-build `release-zip`
+target collects the Windows plugins and audits PE imports using the extracted target prefix. It skips
+`windeployqt` and records the Windows startup check as skipped in the deployment manifest.
+
+### Compiling with vcpkg
 
 1. Install [vcpkg](https://vcpkg.io/en/getting-started.html)
 
@@ -203,7 +283,6 @@ to be able to built Debug build on MS Windows.
 
 ### Tested Compilers - Windows
  - Visual Studio 2022 (Microsoft Visual C++ Compiler 17.1)
- - MinGW 11.2.0
  
 ### Tested Compilers - Linux
  - GCC 13.1.1
