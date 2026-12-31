@@ -16,6 +16,9 @@ struct ReaderSettings
     enum class Zoom { Width, Height, Page, Percent };
 
     bool maximized = true;
+    bool fullScreen = false;
+    bool showContents = false;
+    int rotationDegrees = 0;
     Layout layout = Layout::Single;
     bool right = false;
     bool autoCrop = false;

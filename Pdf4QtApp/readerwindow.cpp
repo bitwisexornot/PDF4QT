@@ -372,6 +372,8 @@ void ReaderWindow::applyDefaults(ReaderView* tab)
             canvas->setPageLayout(m_defaults.right ? PageLayout::TwoColumnRight : PageLayout::TwoColumnLeft);
             break;
     }
+    for (int turns = (m_defaults.rotationDegrees / 90) % 4; turns > 0; --turns)
+        canvas->performOperation(PDFDrawWidgetProxy::RotateRight);
     canvas->setImageFilter(m_defaults.filter);
     tab->setAutoCropPages(m_defaults.autoCrop);
     tab->setSelectText(m_defaults.selectText);
@@ -390,8 +392,11 @@ ReaderSettings ReaderWindow::settings() const
 {
     ReaderSettings result = m_lastSettings;
     result.maximized = isMaximized();
+    result.showContents = contentsRequested();
     if (auto* tab = view())
     {
+        result.fullScreen = isFullScreen();
+        result.rotationDegrees = 90 * int(proxy()->getPageRotation());
         result.right = tab->firstPageOnRightSide();
         result.autoCrop = tab->isAutoCropPages();
         result.selectText = tab->isSelectingText();
@@ -479,6 +484,8 @@ void ReaderWindow::openFile(const QString& fileName)
     const int index = m_tabs->addTab(tab, file.fileName().replace('&', QStringLiteral("&&")));
     m_tabs->setTabToolTip(index, Qt::convertFromPlainText(file.absoluteFilePath()));
     m_tabs->setCurrentIndex(index);
+    if (m_tabs->count() == 1 && m_lastSettings.fullScreen && !isFullScreen())
+        m_fullScreen->trigger();
     applyDefaults(tab);
 }
 
@@ -494,6 +501,12 @@ void ReaderWindow::closeTab(int index)
     PDFDeferredDeletion::retire(tab);
 }
 
+bool ReaderWindow::contentsRequested() const
+{
+    // A document without an outline temporarily hides the pane.
+    return m_outline->topLevelItemCount() ? !m_sidebar->isHidden() : m_lastSettings.showContents;
+}
+
 void ReaderWindow::activateTab()
 {
     auto* tab = view();
@@ -503,6 +516,7 @@ void ReaderWindow::activateTab()
     m_bar->setVisible(tab && !isFullScreen());
     m_page->setEnabled(tab);
     m_zoom->setEnabled(tab);
+    m_lastSettings.showContents = contentsRequested();
     m_outline->clear();
     if (tab)
     {
@@ -516,9 +530,10 @@ void ReaderWindow::activateTab()
         if (isFullScreen())
             m_fullScreen->trigger();
     }
-    if (!m_outline->topLevelItemCount())
-        m_sidebar->hide();
-    m_sidebar->toggleViewAction()->setEnabled(m_outline->topLevelItemCount() > 0);
+    m_fullScreen->setEnabled(tab);
+    const bool hasContents = m_outline->topLevelItemCount() > 0;
+    m_sidebar->toggleViewAction()->setEnabled(hasContents);
+    m_sidebar->setVisible(hasContents && m_lastSettings.showContents);
     setWindowTitle(tab ? tr("%1 — PDF4QT Reader").arg(QFileInfo(tab->fileName()).fileName()) : tr("PDF4QT Reader"));
     statusBar()->clearMessage();
     refresh();

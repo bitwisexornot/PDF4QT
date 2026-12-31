@@ -10,11 +10,13 @@
 #include "pdfdocumentwriter.h"
 #include "pdfdrawspacecontroller.h"
 #include "pdfdrawwidget.h"
+#include "pdfoutline.h"
 #include "pdfwidgetannotation.h"
 #include "pdfwidgetformmanager.h"
 #include "pdfwidgettool.h"
 
 #include <QAction>
+#include <QDockWidget>
 #include <QLineEdit>
 #include <QMenu>
 #include <QSpinBox>
@@ -39,6 +41,7 @@ private slots:
     void closeDuringSearch();
     void readerWindow();
     void filtersAndPreferences();
+    void restoredView();
     void settingsFile();
     void facingPages();
     void autoCropPages();
@@ -354,6 +357,56 @@ void ReaderTest::filtersAndPreferences()
     QVERIFY(restored.settings() == saved);
 }
 
+void ReaderTest::restoredView()
+{
+    pdf::PDFDocumentBuilder builder;
+    builder.appendPage(QRectF(0, 0, 480, 640));
+    pdf::PDFOutlineItem root;
+    auto chapter = QSharedPointer<pdf::PDFOutlineItem>::create();
+    chapter->setTitle(QStringLiteral("Chapter"));
+    root.addChild(chapter);
+    builder.setOutline(&root);
+    const auto document = builder.build();
+    const auto path = m_directory.filePath(QStringLiteral("Chapter.pdf"));
+    pdf::PDFDocumentWriter writer(nullptr);
+    const auto result = writer.write(path, &document, false);
+    QVERIFY2(bool(result), qPrintable(result.getErrorMessage()));
+
+    pdf::ReaderSettings prefs;
+    prefs.maximized = false;
+    prefs.fullScreen = prefs.showContents = true;
+    prefs.rotationDegrees = 90;
+    pdf::ReaderWindow window(nullptr, prefs);
+    window.show();
+    window.openFile(path);
+    QTRY_VERIFY(window.isActiveWindow() && window.isFullScreen());
+    QVERIFY(window.settings().fullScreen);
+    QTest::keyClick(&window, Qt::Key_Escape);
+    QTRY_VERIFY(!window.isFullScreen() && !window.settings().fullScreen);
+    auto* view = window.findChild<pdf::ReaderView*>();
+    auto* contents = window.findChild<QDockWidget*>();
+    QVERIFY(view && contents);
+    auto* proxy = view->widget()->getDrawWidgetProxy();
+    QCOMPARE(proxy->getPageRotation(), pdf::PageRotation::Rotate90);
+    QTest::keyClick(&window, Qt::Key_R, Qt::ControlModifier);
+    QCOMPARE(proxy->getPageRotation(), pdf::PageRotation::Rotate180);
+    QCOMPARE(window.settings().rotationDegrees, 180);
+
+    // A tab without an outline must not discard the user's sidebar preference.
+    QTRY_VERIFY(contents->isVisible());
+    window.openFile(m_fileName);
+    QVERIFY(!contents->isVisible() && !contents->toggleViewAction()->isEnabled());
+    QVERIFY(window.settings().showContents);
+    QCOMPARE(window.settings().rotationDegrees, 90);
+    window.openFile(path);
+    QTRY_VERIFY(contents->isVisible());
+    QCOMPARE(window.settings().rotationDegrees, 180);
+    contents->toggleViewAction()->trigger();
+    QVERIFY(!contents->isVisible() && !window.settings().showContents);
+    QTest::keyClick(&window, Qt::Key_F11);
+    QTRY_VERIFY(window.isFullScreen() && window.settings().fullScreen);
+}
+
 void ReaderTest::settingsFile()
 {
     using Settings = pdf::ReaderSettings;
@@ -370,15 +423,41 @@ void ReaderTest::settingsFile()
         QVERIFY(file.open(QIODevice::WriteOnly));
         QCOMPARE(file.write(bytes), bytes.size());
     };
+    const auto checkComments = [&](bool partial)
+    {
+        QList<QByteArray> keys = { "maximized", "full_screen", "show_contents", "rotation_degrees",
+                                  "layout", "first_page_on_right", "auto_crop_pages", "select_text",
+                                  "zoom", "zoom_percent", "filter", "strength" };
+        QByteArray previous;
+        for (const auto& line : read().split('\n'))
+        {
+            const QByteArray text = line.trimmed();
+            if (!text.isEmpty() && !text.startsWith('#'))
+            {
+                const auto key = text.left(text.indexOf('=')).trimmed();
+                QVERIFY2(keys.removeOne(key), key.constData());
+                if (!partial || key != "layout")
+                    QVERIFY2(previous.startsWith('#') && previous.size() > 1, key.constData());
+            }
+            previous = text;
+        }
+        QVERIFY(keys.isEmpty());
+    };
+    QVERIFY(!QFile::exists(path));
     const File initial(path);
     QVERIFY(initial.settings() == Settings());
     QVERIFY(initial.settings().maximized);
+    QVERIFY(!initial.settings().fullScreen && !initial.settings().showContents);
+    QCOMPARE(initial.settings().rotationDegrees, 0);
     QVERIFY(initial.save(initial.settings()));
+    checkComments(false);
     QVERIFY(read().contains("# Page layout"));
     const File input(path);
     auto prefs = input.settings();
     prefs.layout = Settings::Layout::Facing;
     prefs.maximized = false;
+    prefs.fullScreen = prefs.showContents = true;
+    prefs.rotationDegrees = 270;
     prefs.autoCrop = prefs.right = prefs.selectText = true;
     prefs.zoom = Settings::Zoom::Percent;
     prefs.zoomPercent = 145;
@@ -393,9 +472,13 @@ void ReaderTest::settingsFile()
     QCOMPARE(partial.settings().layout, Settings::Layout::Continuous);
     QVERIFY(partial.save(prefs));
     QVERIFY(read().contains("# local comment"));
+    checkComments(true);
     QVERIFY(File(path).settings() == prefs);
     for (const QByteArray& bad : { QByteArray("layout = ["), QByteArray("zoom_percent = 7000"),
                                   QByteArray("filter = 'unrecognized'"), QByteArray("other = true"),
+                                  QByteArray("full_screen = 1"), QByteArray("show_contents = 'true'"),
+                                  QByteArray("rotation_degrees = 45"), QByteArray("rotation_degrees = 360"),
+                                  QByteArray("rotation_degrees = -90"), QByteArray("rotation_degrees = 90.0"),
                                   QByteArray("select_text = 123"), QByteArray(65537, '#') })
     {
         write(bad);

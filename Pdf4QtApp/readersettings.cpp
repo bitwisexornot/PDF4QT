@@ -32,6 +32,9 @@ Values values(const ReaderSettings& s)
     const auto quoted = [](const char* name) { return '"' + QByteArray(name) + '"'; };
     return {
         { "maximized", s.maximized ? "true" : "false" },
+        { "full_screen", s.fullScreen ? "true" : "false" },
+        { "show_contents", s.showContents ? "true" : "false" },
+        { "rotation_degrees", QByteArray::number(s.rotationDegrees) },
         { "layout", quoted(layouts[int(s.layout)]) },
         { "first_page_on_right", s.right ? "true" : "false" },
         { "auto_crop_pages", s.autoCrop ? "true" : "false" },
@@ -96,6 +99,8 @@ bool parse(QByteArray bytes, ReaderSettings& out)
         valid = false;
     };
     boolean("maximized", out.maximized);
+    boolean("full_screen", out.fullScreen);
+    boolean("show_contents", out.showContents);
     boolean("first_page_on_right", out.right);
     boolean("auto_crop_pages", out.autoCrop);
     boolean("select_text", out.selectText);
@@ -103,6 +108,14 @@ bool parse(QByteArray bytes, ReaderSettings& out)
     choice("zoom", out.zoom, zooms);
     choice("filter", out.filter.type, filters);
     choice("strength", out.filter.strength, strengths);
+    if (present.contains("rotation_degrees"))
+    {
+        const auto rotation = toml_table_int(root.get(), "rotation_degrees");
+        if (rotation.ok && rotation.u.i >= 0 && rotation.u.i <= 270 && rotation.u.i % 90 == 0)
+            out.rotationDegrees = int(rotation.u.i);
+        else
+            valid = false;
+    }
     if (present.contains("zoom_percent"))
     {
         const auto percent = toml_table_int(root.get(), "zoom_percent");
@@ -141,8 +154,30 @@ QByteArray update(const QByteArray& source, Values remaining)
     const QByteArray newline = source.contains("\r\n") ? "\r\n" : "\n";
     if (!result.isEmpty() && !result.endsWith('\n'))
         result += newline;
-    for (auto it = remaining.cbegin(); it != remaining.cend(); ++it)
-        result += it.key() + " = " + it.value() + newline;
+    // Give newly introduced options the same help text and ordering as
+    // a fresh installation, leaving existing comments and values in place.
+    if (!remaining.isEmpty())
+    {
+        QFile defaults(QStringLiteral(":/reader/settings.toml"));
+        if (!defaults.open(QIODevice::ReadOnly))
+            return {};
+        QByteArray comment;
+        while (!defaults.atEnd())
+        {
+            const auto line = defaults.readLine().trimmed();
+            if (line.startsWith('#'))
+            {
+                comment += line + newline;
+                continue;
+            }
+            const auto key = line.left(line.indexOf('=')).trimmed();
+            if (remaining.contains(key))
+                result += newline + comment + key + " = " + remaining.take(key) + newline;
+            comment.clear();
+        }
+        if (!remaining.isEmpty())
+            return {};
+    }
     return result;
 }
 

@@ -45,6 +45,7 @@ private:
     void addFiltersMenu(QMenu* display);
     void closeTab(int index);
     void activateTab();
+    bool contentsRequested() const;
     void refresh();
     void search(bool backward);
     void hideSearch();
