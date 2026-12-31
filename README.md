@@ -182,9 +182,12 @@ Choose one filter under **View → Filters**, immediately below **Auto-crop Page
 | Domain transform sharpening | Boosts fine detail while retaining color differences. |
 
 The reader filters decoded image pixels before zoom resampling. It leaves text, vector
-paths, stencil masks, printing and margin detection alone. While a background filter
-runs, the original is visible. The cache retains the filtered source for reuse at other
-zoom levels when it fits. Large scans can use a cached result at the current zoom.
+paths, stencil masks, printing and margin detection alone. Temporary page previews
+show the original while the reader prepares the full page. Each view uses a 128 MiB
+cache. The reader filters scans in the background and keeps the filtered source
+when it fits. For larger scans it can keep just the result at the current zoom.
+If neither fits, the reader shows the original so scrolling stays responsive.
+Zooming out can make the filtered result fit again.
 The [filter sources and notices](third_party/image-filter/THIRD_PARTY_NOTICES.md)
 are bundled with the project.
 
@@ -204,7 +207,9 @@ To switch an existing tree to the reader, rerun the build commands above. Use
 `make -f Makefile.msys2 deploy` for a clean portable runtime in `build/ucrt64/dist`.
 An existing install directory can retain DLLs from an older build. Use a separate `PREFIX`
 for a clean installation, or use `BUILD_DIR=build/ucrt64-reader` on every command to keep
-the two builds separate.
+the two builds separate. The editor deployment stops if its destination already
+contains a reader's `settings.toml`. Use `BUILD_DIR=build/ucrt64-editor` to preserve
+the existing reader and its preferences.
 
 `packages` installs the listed MSYS tools and UCRT64 packages with pacman, including GCC,
 Qt6, Clipper2, image codecs, color management libraries and OpenSSL. The list covers direct
